@@ -7,6 +7,9 @@ import type { RunResult } from "./helpers.ts";
 
 after(removeTempDirs);
 
+// start.ts は OS の区切り文字で相対パスを出す
+const ALPHA_STATE_LINE = `状態ファイル: ${join(".learning", "alpha.md")}`;
+
 let origin: string;
 before(() => {
   origin = createOrigin();
@@ -43,7 +46,7 @@ describe("ステップの番号に級を添える", () => {
     const learner = cloneOrigin(origin);
     assert.deepEqual(ok(run(learner, "start", ["alpha"])), [
       "alpha/v1/00 を story/alpha/ に出しました。",
-      "状態ファイル: .learning/alpha.md",
+      ALPHA_STATE_LINE,
       "いまのステップ: 01(入門)",
     ]);
     const progress = readProgressJson(learner, "alpha");
@@ -56,7 +59,7 @@ describe("ステップの番号に級を添える", () => {
     const learner = cloneOrigin(origin);
     assert.deepEqual(ok(run(learner, "start", ["alpha", "--level", "intermediate"])), [
       "alpha/v1/02 を story/alpha/ に出しました。",
-      "状態ファイル: .learning/alpha.md",
+      ALPHA_STATE_LINE,
       "いまのステップ: 03(中級)",
     ]);
     assert.deepEqual(readProgressJson(learner, "alpha").levels, ALPHA.levels);
@@ -150,7 +153,7 @@ describe("--recover の出力", () => {
     assert.deepEqual(ok(run(learner, "start", ["alpha", "--recover"])), [
       "途中で止まった「始める」を仕上げました。",
       "alpha/v1/00 を story/alpha/ に出しました。",
-      "状態ファイル: .learning/alpha.md",
+      ALPHA_STATE_LINE,
       "いまのステップ: 01(入門)",
     ]);
   });
@@ -162,7 +165,7 @@ describe("--recover の出力", () => {
     assert.deepEqual(ok(run(learner, "start", ["alpha", "--recover"])), [
       "途中で止まった「始め直す」を仕上げました。",
       "alpha/v1/02 を story/alpha/ に出しました。",
-      "状態ファイル: .learning/alpha.md",
+      ALPHA_STATE_LINE,
       "いまのステップ: 03(中級)",
     ]);
     assert.deepEqual(readProgressJson(learner, "alpha").log, logBefore);

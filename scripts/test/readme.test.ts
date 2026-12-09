@@ -22,13 +22,19 @@ function levelsText(story: StoryEntry): string {
     .join("、");
 }
 
+// セルの値は GitHub での表示どおりにする(表の中で書いた \| は | として出る)
 function cells(line: string): string[] {
   return line
     .trim()
     .replace(/^\|/, "")
-    .replace(/\|$/, "")
+    .replace(/(?<!\\)\|$/, "")
     .split(/(?<!\\)\|/)
-    .map((cell) => cell.trim());
+    .map((cell) => cell.trim().replaceAll("\\|", "|"));
+}
+
+function isDelimiterRow(line: string, columnCount: number): boolean {
+  const row = cells(line);
+  return row.length === columnCount && row.every((cell) => /^:?-+:?$/.test(cell));
 }
 
 function tableUnderHeading(readme: string): string[] | undefined {
@@ -60,6 +66,9 @@ function checkReadmeTable(readme: string, list: StoryList): string[] {
     title: header.indexOf(COLUMNS.title),
     levels: header.indexOf(COLUMNS.levels),
   };
+  if (!isDelimiterRow(table[1] ?? "", header.length)) {
+    return [`README の表の 2 行目が、見出しと同じ列の数の区切り行(| --- | --- | のような行)ではありません`];
+  }
   const missingColumns = COLUMN_KEYS.filter((key) => index[key] < 0).map((key) => `README の表に「${COLUMNS[key]}」の列がありません`);
   if (missingColumns.length > 0) return missingColumns;
 
@@ -139,6 +148,17 @@ describe("README の表と stories.json", () => {
     assert.deepEqual(checkReadmeTable(readme, { format: 1, stories: [COMPRESSION] }), []);
   });
 
+  it("題名の中の縦棒は、表の中の書き方(\\|)で書けば一覧と同じとみなす", () => {
+    const story: StoryEntry = { ...COMPRESSION, title: "A|B" };
+    const readme = readmeWith(["| `compression` | A\\|B | 入門 01〜03 | 圧縮して戻す |"], "| 識別名 | 題名 | 難易度 | できあがり |");
+    assert.deepEqual(checkReadmeTable(readme, { format: 1, stories: [story] }), []);
+  });
+
+  it("区切り行は左寄せなどの印(:---:)を付けても通る", () => {
+    const readme = ["# x", "", TABLE_HEADING, "", "| 識別名 | 題名 | 難易度 | できあがり |", "|:---|:---:|---:|---|", compressionRow, ""].join("\n");
+    assert.deepEqual(checkReadmeTable(readme, { format: 1, stories: [COMPRESSION] }), []);
+  });
+
   it("一覧が空なら、見出しだけの表で通る", () => {
     assert.deepEqual(checkReadmeTable(readmeWith([]), { format: 1, stories: [] }), []);
   });
@@ -161,6 +181,18 @@ describe("README の表と stories.json", () => {
     ["同じ識別名が 2 行ある", readmeWith([compressionRow, compressionRow]), [COMPRESSION], ["README の表に compression の行が 2 つあります"]],
     ["表が無い", "# x\n\n## ストーリー一覧\n\nまだありません。\n", [COMPRESSION], ["README の「## ストーリー一覧」の下に表がありません"]],
     ["列が無い", readmeWith([], "| 識別名 | 名前 | 難易度 | できあがり |"), [], ["README の表に「題名」の列がありません"]],
+    [
+      "区切り行の代わりにストーリーの行がある",
+      ["# x", "", TABLE_HEADING, "", "| 識別名 | 題名 | 難易度 | できあがり |", compressionRow, ""].join("\n"),
+      [],
+      ["README の表の 2 行目が、見出しと同じ列の数の区切り行(| --- | --- | のような行)ではありません"],
+    ],
+    [
+      "区切り行の列の数が見出しと違う",
+      ["# x", "", TABLE_HEADING, "", "| 識別名 | 題名 | 難易度 | できあがり |", "| --- | --- | --- |", ""].join("\n"),
+      [],
+      ["README の表の 2 行目が、見出しと同じ列の数の区切り行(| --- | --- | のような行)ではありません"],
+    ],
   ];
   for (const [name, readme, stories, expected] of cases) {
     it(`${name}: 直すことを文で返す`, () => {
