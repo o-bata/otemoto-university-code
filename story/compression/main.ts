@@ -1,4 +1,4 @@
-import { BLACK, SIZE, countDifferences, draw, fromRows } from "./picture.ts";
+import { BLACK, SIZE, countDifferences, draw, fromRows, rotateRight } from "./picture.ts";
 import { compress, decompress, findRuns } from "./rle.ts";
 import type { Run } from "./rle.ts";
 
@@ -47,3 +47,5 @@ function report(title: string, picture: Uint8Array) {
 }
 
 report("元の絵", original);
+console.log("");
+report("元の絵を右に 90 度回した絵", rotateRight(original));

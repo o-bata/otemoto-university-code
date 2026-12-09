@@ -51,3 +51,14 @@ export function countDifferences(a: Uint8Array, b: Uint8Array) {
   }
   return differences;
 }
+
+// 右に 90 度回す。回した絵の y 行目は、元の絵の左から y 列目を下から上へ読んだもの
+export function rotateRight(picture: Uint8Array) {
+  const rotated = new Uint8Array(SIZE * SIZE);
+  for (let y = 0; y < SIZE; y++) {
+    for (let x = 0; x < SIZE; x++) {
+      rotated[y * SIZE + x] = pixelAt(picture, y, SIZE - 1 - x);
+    }
+  }
+  return rotated;
+}
