@@ -11,7 +11,7 @@
 
 - Node.js 24 以降
 - Git
-- Cursor か Antigravity(どちらも、このリポジトリの `AGENTS.md` を読んで進めます)
+- AI のアシスタントが使えるエディタ。Cursor をおすすめします。Antigravity など、このリポジトリの `AGENTS.md` を読むほかのエディタでも進められます
 - ブラウザ(使うストーリーだけ。始めるときにアシスタントが伝えます)
 
 `npm install` は要りません。
@@ -24,7 +24,7 @@
    git clone https://github.com/o-bata/otemoto-university-code.git
    ```
 
-2. クローンしたフォルダ(otemoto-university-code)を Cursor か Antigravity で開く。中のフォルダではなくこのフォルダそのものを開いてください
+2. クローンしたフォルダ(otemoto-university-code)を Cursor などのエディタで開く。中のフォルダではなくこのフォルダそのものを開いてください
 3. アシスタントに「始めたい」と言う(「圧縮を始めたい」のように、ストーリーを言ってもかまいません)。最初に、アシスタントが Node.js、Git、開いているフォルダを確かめます。足りないものがあれば、案内に沿ってあなたが用意してください
 
 続きは「次へ」、日を改めたら「続きから」と言います。
