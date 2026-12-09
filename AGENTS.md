@@ -38,7 +38,7 @@ node -e "const fs=require('node:fs');fs.readFileSync('stories.json');for(const d
 1. 「手元の環境を確かめます。コマンドの実行に許可を求められたら、許可してください。」と伝えてから、開いているフォルダ(端末が最初にいる場所)で次の順に実行します
    1. `node --version`: v24 以降か。コマンドが見つからなければ、Node.js が入っていない
    2. `git --version`: Git が入っているか。入っていなければ 3〜5 は実行しない
-   3. `git rev-parse --is-inside-work-tree --show-prefix`: 1 行目が `true` で 2 行目が空のときだけ 4 に進む
+   3. `git rev-parse --is-inside-work-tree --show-prefix`: 答え全体が `true` の行と空の行だけのときに限り、4 に進む
    4. `git ls-files --error-unmatch -- stories.json scripts/start.ts`: 成功したときだけ 5 に進む。失敗したら終了コードを見る
    5. 1 で v24 以降と分かったときだけ `node -e "require('node:fs').readFileSync('stories.json');require('node:fs').readFileSync('scripts/start.ts')"`
 
@@ -49,7 +49,7 @@ node -e "const fs=require('node:fs');fs.readFileSync('stories.json');for(const d
    | 2 が失敗した | まだ確かめていない |
    | 3 が失敗した | Git のリポジトリではない |
    | 3 の 1 行目が `false` | Git がファイルを扱う場所の外(`.git` の中など) |
-   | 3 の 2 行目がパス | 最上位より下のフォルダ |
+   | 3 の 2 行目がパス、または空の行の後に行が続く | 最上位より下のフォルダ |
    | 4 が終了コード 1 で失敗した | 2 つとも追跡しているとは確かめられない(最上位だが、別のリポジトリか、教材のファイルの削除をステージしたかなど。別のリポジトリと言い切らない) |
    | 4 がほかの終了コードで失敗した | Git が答えられず、追跡はまだ確かめていない(最上位だが、Git がインデックスを読めないなど) |
    | 4 は成功し、1 で Node.js が無いか v24 より前 | 追跡しているが、読めるかはまだ確かめていない |
