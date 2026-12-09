@@ -26,3 +26,15 @@ export function compress(picture: Uint8Array) {
   }
   return Uint8Array.from(bytes);
 }
+
+// 組を前から順に読み、色を個数の分だけ並べ直す
+export function decompress(bytes: Uint8Array) {
+  const pixels: number[] = [];
+  for (let i = 0; i < bytes.length; i += 2) {
+    const color = bytes[i];
+    const count = bytes[i + 1];
+    if (color === undefined || count === undefined) throw new Error("バイト列が組の途中で終わっている");
+    for (let n = 0; n < count; n++) pixels.push(color);
+  }
+  return Uint8Array.from(pixels);
+}

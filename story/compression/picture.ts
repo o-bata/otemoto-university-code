@@ -40,3 +40,14 @@ export function draw(picture: Uint8Array) {
   }
   return lines.join("\n");
 }
+
+// 同じ大きさの 2 枚の絵を 1 画素ずつ比べ、違う画素の数を返す
+export function countDifferences(a: Uint8Array, b: Uint8Array) {
+  let differences = 0;
+  for (let y = 0; y < SIZE; y++) {
+    for (let x = 0; x < SIZE; x++) {
+      if (pixelAt(a, x, y) !== pixelAt(b, x, y)) differences++;
+    }
+  }
+  return differences;
+}
