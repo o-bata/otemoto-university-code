@@ -8,6 +8,7 @@ export function handleApi(request: IncomingMessage, response: ServerResponse) {
   }
   response.writeHead(200, {
     "content-type": "application/json; charset=utf-8",
+    "access-control-allow-origin": "http://127.0.0.1:8102",
   });
   response.end(JSON.stringify({ owner: "うさぎ", carrots: 3 }));
 }
