@@ -1,27 +1,6 @@
-import { checkDots, drawRow } from "./screen.ts";
+import { drawRow } from "./screen.ts";
+import { glyphOf } from "./font.ts";
+import { regularFont } from "./regular.ts";
 
-const checker = [
-  "#.#.#.#.",
-  ".#.#.#.#",
-  "#.#.#.#.",
-  ".#.#.#.#",
-  "#.#.#.#.",
-  ".#.#.#.#",
-  "#.#.#.#.",
-  ".#.#.#.#",
-];
-const filled = [
-  "########",
-  "########",
-  "########",
-  "########",
-  "########",
-  "########",
-  "########",
-  "########",
-];
-
-checkDots("市松模様", checker);
-checkDots("塗りつぶし", filled);
-console.log("試し描き(市松模様と塗りつぶし)");
-console.log(drawRow([checker, filled]));
+console.log(`${regularFont.name}の字形 1`);
+console.log(drawRow([glyphOf(regularFont, 1)]));
