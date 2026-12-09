@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
 import { commonChecks, openRepository, usageStop } from "./lib/common-checks.ts";
-import { pathExists, repoRelativePath } from "./lib/files.ts";
+import { pathExists, pathForDisplay } from "./lib/files.ts";
 import { listStepTags, listTagProblem, scriptsDirectory, tagName } from "./lib/repo.ts";
 import { initialBody, readStateFile, stateFilePath } from "./lib/state-file.ts";
 import type { Progress } from "./lib/state-file.ts";
@@ -73,7 +73,7 @@ function checkTags(root: string, story: StoryEntry): Step {
 function start(storyId: string, levelText: string | undefined, restart: boolean): void {
   const { root, story } = commonChecks(scriptsDir, storyId, { lock: true });
   const statePath = stateFilePath(root, story.id);
-  const shownStatePath = repoRelativePath(root, statePath);
+  const shownStatePath = pathForDisplay(root, statePath);
   const existing = readStateFile(root, story.id);
   const folder = storyPaths(root, story.id, "").folder;
   const hadFolder = pathExists(folder);
@@ -145,7 +145,7 @@ function runRecover(storyId: string): void {
     `いまのステップ: ${step}`,
   ];
   if (result.kind === "restored" && result.kept) {
-    lines.push(`実行の途中で置いた実習フォルダを ${repoRelativePath(root, result.kept)} に残しました。中を確かめてから、要らなければ消してください。`);
+    lines.push(`実行の途中で置いた実習フォルダを ${pathForDisplay(root, result.kept)} に残しました。中を確かめてから、要らなければ消してください。`);
   }
   process.stdout.write(`${lines.join("\n")}\n`);
 }
