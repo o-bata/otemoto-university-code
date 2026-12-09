@@ -2,11 +2,13 @@ import { parseArgs } from "node:util";
 import { commonChecks, openRepository, usageStop } from "./lib/common-checks.ts";
 import { pathExists } from "./lib/files.ts";
 import { listStepTags, missingTagStop, scriptsDirectory, tagName } from "./lib/repo.ts";
+import { nextResultLines } from "./lib/result-lines.ts";
 import { readStateFile } from "./lib/state-file.ts";
 import type { LogEntry, Progress } from "./lib/state-file.ts";
 import { nextStep, parseStepArgument } from "./lib/step.ts";
 import { StopError, runCommand } from "./lib/stop.ts";
 import { describeLeftovers, replaceStoryFolder } from "./lib/story-folder.ts";
+import { levelsFor } from "./lib/story-list.ts";
 import { localTimestamp, storyPaths } from "./lib/work-lock.ts";
 
 const USAGE = ["使い方:", "  node scripts/next.ts <識別名> <いまのステップ>"].join("\n");
@@ -57,10 +59,7 @@ function next(storyId: string, stepText: string): void {
     bodyForNewFile: "",
   });
 
-  const lines = [
-    `${before.currentStep} を確認済みにし、story/${story.id}/ を ${tag} に置き換えました。`,
-    after.finished ? `${story.id} を最後のステップまで終えました。` : `次のステップ: ${after.currentStep}`,
-  ];
+  const lines = nextResultLines(levelsFor(before, story), before, after);
   lines.push(...describeLeftovers(root, story.id, result.leftovers, result.lockLeft));
   process.stdout.write(`${lines.join("\n")}\n`);
 }
