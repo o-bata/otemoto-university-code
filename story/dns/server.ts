@@ -13,8 +13,8 @@ export function handleQuery(message: Buffer): Buffer | undefined {
   const name = query.name.toLowerCase();
   const address = records.get(name);
   if (address === undefined) {
-    console.log(`  [サーバー] 表に ${name} が無いので答えない`);
-    return undefined;
+    console.log(`  [サーバー] 表に ${name} が無いので NXDOMAIN を返す`);
+    return writeResponse(query, undefined);
   }
   console.log(`  [サーバー] 表で ${name} を引いた: ${address} を返す`);
   return writeResponse(query, address);

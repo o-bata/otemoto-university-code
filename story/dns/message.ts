@@ -4,6 +4,7 @@ const headerLength = 12;
 const responseBit = 0x8000;
 const recursionDesiredBit = 0x0100;
 const ttlSeconds = 60;
+const nameError = 3;
 
 export type Query = {
   id: number;
@@ -46,12 +47,14 @@ export function readQuery(message: Buffer): Query | undefined {
   };
 }
 
-export function writeResponse(query: Query, address: string): Buffer {
+export function writeResponse(query: Query, address: string | undefined): Buffer {
   const header = Buffer.alloc(headerLength);
   header.writeUInt16BE(query.id, 0);
-  header.writeUInt16BE(responseBit | (query.recursionDesired ? recursionDesiredBit : 0), 2);
+  const responseCode = address === undefined ? nameError : 0;
+  header.writeUInt16BE(responseBit | (query.recursionDesired ? recursionDesiredBit : 0) | responseCode, 2);
   header.writeUInt16BE(1, 4);
-  header.writeUInt16BE(1, 6);
+  header.writeUInt16BE(address === undefined ? 0 : 1, 6);
+  if (address === undefined) return Buffer.concat([header, query.question]);
   const name = query.question.subarray(0, query.question.length - 4);
   const record = Buffer.alloc(14);
   record.writeUInt16BE(typeA, 0);
