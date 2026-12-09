@@ -34,6 +34,12 @@ function withoutLineEnd(text: string): string {
   return text.replace(/\r?\n$/, "");
 }
 
+// 最上位の答えは「true の行」と「空の行」だけ。2 行目より後も見るのは、名前が改行で始まるフォルダの prefix が
+// 行を分けて出るため(先頭の 2 行だけでは最上位と見分けられない)
+export function isTopLevelAnswer(stdout: string): boolean {
+  return /^true\r?\n\r?\n$/.test(stdout);
+}
+
 export function scriptsDirectory(moduleUrl: string): string {
   return resolve(dirname(fileURLToPath(moduleUrl)));
 }
@@ -50,8 +56,7 @@ export function findRepoRoot(scriptsDir: string): string {
       "git clone でリポジトリを取り直してください。",
     );
   }
-  const [insideWorkTree, prefix] = result.stdout.split(/\r?\n/);
-  if (insideWorkTree !== "true" || prefix !== "") {
+  if (!isTopLevelAnswer(result.stdout)) {
     const top = runGit(root, ["rev-parse", "--show-toplevel"]);
     const where = top.status === 0 ? `リポジトリの最上位(${withoutLineEnd(top.stdout)})` : "リポジトリの最上位";
     throw new StopError(
