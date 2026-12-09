@@ -1,4 +1,5 @@
 import { lstatSync, renameSync } from "node:fs";
+import { isAbsolute, relative, sep } from "node:path";
 import { errorCode } from "./stop.ts";
 
 // Windows では、エディタやサーバーがフォルダの中のファイルを開いていると名前の付け替えが一時的に失敗する
@@ -36,4 +37,12 @@ export function pathExists(path: string): boolean {
     if (errorCode(error) === "ENOENT") return false;
     throw error;
   }
+}
+
+// リポジトリの中の場所は、story/alpha/ のように文字列で書いた場所とそろえて、Windows でも / で区切る。
+// リポジトリの外(OS の一時フォルダなど)は、受講者がそのまま写して使えるよう OS の書き方の絶対パスにする
+export function pathForDisplay(root: string, path: string): string {
+  const fromRoot = relative(root, path);
+  const outside = fromRoot === "" || isAbsolute(fromRoot) || fromRoot === ".." || fromRoot.startsWith(`..${sep}`);
+  return outside ? path : fromRoot.split(sep).join("/");
 }

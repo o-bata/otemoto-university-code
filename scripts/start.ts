@@ -1,7 +1,6 @@
-import { relative } from "node:path";
 import { parseArgs } from "node:util";
 import { commonChecks, openRepository, usageStop } from "./lib/common-checks.ts";
-import { pathExists } from "./lib/files.ts";
+import { pathExists, pathForDisplay } from "./lib/files.ts";
 import { listStepTags, listTagProblem, scriptsDirectory, tagName } from "./lib/repo.ts";
 import { ACTION_LABEL, currentStepLine, nextResultLines, startResultLines } from "./lib/result-lines.ts";
 import { initialBody, readStateFile, stateFilePath } from "./lib/state-file.ts";
@@ -75,7 +74,7 @@ function checkTags(root: string, story: StoryEntry): Step {
 function start(storyId: string, levelText: string | undefined, restart: boolean): void {
   const { root, story } = commonChecks(scriptsDir, storyId, { lock: true });
   const statePath = stateFilePath(root, story.id);
-  const shownStatePath = relative(root, statePath);
+  const shownStatePath = pathForDisplay(root, statePath);
   const existing = readStateFile(root, story.id);
   const folder = storyPaths(root, story.id, "").folder;
   const hadFolder = pathExists(folder);
@@ -148,14 +147,14 @@ function runRecover(storyId: string): void {
     } else if (result.action === "next") {
       lines.push(currentStepLine(levels, after));
     } else {
-      lines.push(...startResultLines(levels, after, relative(root, stateFilePath(root, story.id))));
+      lines.push(...startResultLines(levels, after, pathForDisplay(root, stateFilePath(root, story.id))));
     }
   } else {
     const progress = result.progress;
     lines.push(`途中で止まった「${name}」を、実行の前に戻しました。`);
     lines.push(progress ? currentStepLine(levelsFor(progress, story), progress) : "いまのステップ: なし(まだ始めていません)");
     if (result.kept) {
-      lines.push(`実行の途中で置いた実習フォルダを ${relative(root, result.kept)} に残しました。中を確かめてから、要らなければ消してください。`);
+      lines.push(`実行の途中で置いた実習フォルダを ${pathForDisplay(root, result.kept)} に残しました。中を確かめてから、要らなければ消してください。`);
     }
   }
   process.stdout.write(`${lines.join("\n")}\n`);
