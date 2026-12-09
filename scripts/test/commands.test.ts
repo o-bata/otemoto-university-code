@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
-import { appendFileSync, chmodSync, cpSync, existsSync, lstatSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { spawn } from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { appendFileSync, chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { after, before, describe, it } from "node:test";
+import type { TestContext } from "node:test";
+import { pathToFileURL } from "node:url";
 import { extractStoryFromTag } from "../lib/repo.ts";
+import { errorCode } from "../lib/stop.ts";
 import {
   ALPHA,
   BETA,
@@ -11,6 +16,7 @@ import {
   createOrigin,
   git,
   isolateGitForThisProcess,
+  isolatedTmpdir,
   learningEntries,
   makeTempDir,
   readProgressJson,
@@ -19,6 +25,7 @@ import {
   run,
   snapshot,
   stepFileContent,
+  stopHolder,
   storyEntries,
   writeStoryList,
 } from "./helpers.ts";
@@ -38,6 +45,34 @@ function learnerState(repo: string): { story: Record<string, string>; learning: 
 function assertStep(repo: string, story: string, version: string, step: string): void {
   assert.equal(readText(join(repo, "story", story, "main.ts")), stepFileContent(story, version, step));
   assert.ok(existsSync(join(repo, "story", story, `only-${step}.txt`)));
+}
+
+// Windows では、シンボリックリンクを作るのに管理者か開発者モードが要る。作れなかったときだけ飛ばす
+function symlinkOrSkip(t: TestContext, target: string, path: string): boolean {
+  try {
+    symlinkSync(target, path);
+    return true;
+  } catch (error) {
+    if (process.platform === "win32" && errorCode(error) === "EPERM") {
+      t.skip("Windows でシンボリックリンクを作る権限が無い");
+      return false;
+    }
+    throw error;
+  }
+}
+
+// Windows では、名前が空白で終わる場所を Git が作れずにクローンが失敗する。
+// その名前のせいで作れなかったと Git の出力で分かったときだけ false を返し、ほかの失敗はそのまま落とす。
+// 作れたときは、名前の空白が取り除かれていないかも一覧で確かめる
+function cloneIntoFolderNamedExactly(path: string): boolean {
+  try {
+    git(origin, ["clone", "-q", origin, path]);
+  } catch (error) {
+    const invalidName = `could not create work tree dir '${path}': Invalid argument`;
+    if (process.platform === "win32" && error instanceof Error && error.message.includes(invalidName)) return false;
+    throw error;
+  }
+  return readdirSync(dirname(path)).includes(basename(path));
 }
 
 let origin: string;
@@ -340,6 +375,26 @@ describe("止まる場面", () => {
     assert.match(result.stderr, /リポジトリの最上位/);
     assert.deepEqual(storyEntries(learner), []);
   });
+
+  for (const [how, setUp] of [
+    ["core.worktree", (learner: string, elsewhere: string) => {
+      git(learner, ["config", "core.worktree", elsewhere]);
+      return {};
+    }],
+    ["環境変数 GIT_WORK_TREE", (_learner: string, elsewhere: string) => ({ GIT_WORK_TREE: elsewhere })],
+  ] as const) {
+    it(`${how} で作業ツリーが別のフォルダだと、どちらのフォルダにも書き込まずに止まる`, () => {
+      const learner = cloneOrigin(origin);
+      const elsewhere = makeTempDir();
+      const result = run(learner, "start", ["alpha"], setUp(learner, elsewhere));
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /リポジトリの最上位/);
+      for (const repo of [learner, elsewhere]) {
+        assert.ok(!existsSync(join(repo, "story")), `${repo} に story/ ができた`);
+        assert.ok(!existsSync(join(repo, ".learning")), `${repo} に .learning/ ができた`);
+      }
+    });
+  }
 });
 
 describe("ファイルの権限とパス", () => {
@@ -385,34 +440,50 @@ describe("ファイルの権限とパス", () => {
     }
   });
 
-  it("クローンの場所の名前が空白で終わっていても進められる", () => {
+  it("クローンの場所の名前が空白で終わっていても進められる", (t) => {
     const learner = join(makeTempDir(), "learner ");
-    git(origin, ["clone", "-q", origin, learner]);
+    if (!cloneIntoFolderNamedExactly(learner)) {
+      if (process.platform !== "win32") assert.fail("名前が空白で終わる場所にクローンを作れなかった");
+      t.skip("Windows では名前が空白で終わる場所にクローンを作れない(Git for Windows が作れずに失敗する)");
+      return;
+    }
     const result = run(learner, "start", ["alpha"]);
+    assert.equal(result.status, 0, result.stderr);
+    assertStep(learner, "alpha", "v1", "00");
+  });
+
+  it("クローンの場所を大文字と小文字を変えて書いても進められる", (t) => {
+    const learner = cloneOrigin(origin);
+    const differentCase = join(dirname(learner), basename(learner).toUpperCase());
+    if (!existsSync(differentCase)) {
+      t.skip("大文字と小文字を区別するファイルシステムでは、同じフォルダを別の書き方で指せない");
+      return;
+    }
+    const result = run(differentCase, "start", ["alpha"]);
     assert.equal(result.status, 0, result.stderr);
     assertStep(learner, "alpha", "v1", "00");
   });
 });
 
 describe("シンボリックリンク", () => {
-  it("story が別のフォルダへのリンクだと止まり、リンク先は変わらない", () => {
+  it("story が別のフォルダへのリンクだと止まり、リンク先は変わらない", (t) => {
     const learner = cloneOrigin(origin);
     const elsewhere = makeTempDir();
     writeFileSync(join(elsewhere, "keep.txt"), "x\n");
     const elsewhereBefore = snapshot(elsewhere);
-    symlinkSync(elsewhere, join(learner, "story"));
+    if (!symlinkOrSkip(t, elsewhere, join(learner, "story"))) return;
     const result = run(learner, "start", ["alpha"]);
     assert.equal(result.status, 1);
     assert.match(result.stderr, /シンボリックリンク/);
     assert.deepEqual(snapshot(elsewhere), elsewhereBefore);
   });
 
-  it(".learning が別のクローンの .learning へのリンクだと止まり、そのクローンの状態ファイルと実習フォルダは変わらない", () => {
+  it(".learning が別のクローンの .learning へのリンクだと止まり、そのクローンの状態ファイルと実習フォルダは変わらない", (t) => {
     const other = cloneOrigin(origin);
     run(other, "start", ["alpha"]);
     const otherBefore = learnerState(other);
     const learner = cloneOrigin(origin);
-    symlinkSync(join(other, ".learning"), join(learner, ".learning"));
+    if (!symlinkOrSkip(t, join(other, ".learning"), join(learner, ".learning"))) return;
     for (const [command, args] of [
       ["start", ["alpha", "--restart"]],
       ["next", ["alpha", "01"]],
@@ -424,26 +495,26 @@ describe("シンボリックリンク", () => {
     assert.deepEqual(learnerState(other), otherBefore);
   });
 
-  it("状態ファイルがリンクだと止まり、リンク先は変わらない", () => {
+  it("状態ファイルがリンクだと止まり、リンク先は変わらない", (t) => {
     const other = cloneOrigin(origin);
     run(other, "start", ["alpha"]);
     const otherBefore = learnerState(other);
     const learner = cloneOrigin(origin);
     mkdirSync(join(learner, ".learning"));
-    symlinkSync(join(other, ".learning", "alpha.md"), join(learner, ".learning", "alpha.md"));
+    if (!symlinkOrSkip(t, join(other, ".learning", "alpha.md"), join(learner, ".learning", "alpha.md"))) return;
     const result = run(learner, "next", ["alpha", "01"]);
     assert.equal(result.status, 1);
     assert.match(result.stderr, /シンボリックリンク/);
     assert.deepEqual(learnerState(other), otherBefore);
   });
 
-  it("story/<識別名> がリンクなら、リンクそのものを置き換え、リンク先は消えない", () => {
+  it("story/<識別名> がリンクなら、リンクそのものを置き換え、リンク先は消えない", (t) => {
     const learner = cloneOrigin(origin);
     const elsewhere = makeTempDir();
     writeFileSync(join(elsewhere, "keep.txt"), "x\n");
     const elsewhereBefore = snapshot(elsewhere);
     mkdirSync(join(learner, "story"));
-    symlinkSync(elsewhere, join(learner, "story", "alpha"));
+    if (!symlinkOrSkip(t, elsewhere, join(learner, "story", "alpha"))) return;
     const result = run(learner, "start", ["alpha", "--restart"]);
     assert.equal(result.status, 0, result.stderr);
     assertStep(learner, "alpha", "v1", "00");
@@ -469,7 +540,7 @@ describe("Git の使い方とネットワーク", () => {
   });
 
   it("浅いクローンではタグが無いので止まり、git fetch origin --tags の後に始められる", () => {
-    const learner = cloneOrigin(`file://${origin}`, ["--depth", "1"]);
+    const learner = cloneOrigin(pathToFileURL(origin).href, ["--depth", "1"]);
     const stopped = run(learner, "start", ["alpha"]);
     assert.equal(stopped.status, 1);
     assert.match(stopped.stderr, /git fetch origin --tags/);
@@ -530,7 +601,7 @@ describe("Git の使い方とネットワーク", () => {
     const bare = join(makeTempDir(), "bare.git");
     git(origin, ["clone", "-q", "--bare", origin, bare]);
     git(bare, ["config", "uploadpack.allowFilter", "true"]);
-    const learner = cloneOrigin(`file://${bare}`, ["--filter=blob:none"]);
+    const learner = cloneOrigin(pathToFileURL(bare).href, ["--filter=blob:none"]);
 
     const marker = join(makeTempDir(), "called");
     const uploadPack = join(makeTempDir(), "upload-pack.sh");
@@ -559,4 +630,71 @@ describe("Git の使い方とネットワーク", () => {
     assert.ok(!existsSync(marker));
     rmSync(join(learner, "story"), { recursive: true, force: true });
   });
+
+  it("core.autocrlf=true の手元でも、取り出したファイルはタグの中身とバイト単位で同じ", () => {
+    const learner = cloneOrigin(origin);
+    git(learner, ["config", "core.autocrlf", "true"]);
+    const mainTs = join(learner, "story", "alpha", "main.ts");
+    assert.equal(run(learner, "start", ["alpha"]).status, 0);
+    assert.deepEqual(readFileSync(mainTs), Buffer.from(stepFileContent("alpha", "v1", "00")));
+    assert.equal(run(learner, "next", ["alpha", "01"]).status, 0);
+    assert.deepEqual(readFileSync(mainTs), Buffer.from(stepFileContent("alpha", "v1", "01")));
+  });
+});
+
+// story/alpha/main.ts をほかのプロセスとの共有を許さずに開き、標準入力が閉じられるまで開いたままにする。
+// メソッドの例外は PowerShell の次の文を止めないので、開けなかったら合図を出さずに失敗で終わる
+const HOLD_FILE_SCRIPT = [
+  "try { $file = [System.IO.File]::Open($env:OTEMOTO_HELD_FILE, 'Open', 'Read', 'None') } catch { [Console]::Error.WriteLine($_); exit 1 }",
+  "[Console]::Out.WriteLine('opened')",
+  "[Console]::Out.Flush()",
+  "[void][Console]::In.ReadToEnd()",
+  "$file.Close()",
+].join("; ");
+
+function waitUntilOpened(holder: ChildProcessWithoutNullStreams): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let stdout = "";
+    let stderr = "";
+    holder.stdout.on("data", (chunk) => {
+      stdout += String(chunk);
+      if (stdout.includes("opened")) resolve();
+    });
+    holder.stderr.on("data", (chunk) => {
+      stderr += String(chunk);
+    });
+    holder.once("error", reject);
+    holder.once("exit", (code) => reject(new Error(`PowerShell がファイルを開く前に終わった(${code}): ${stderr}`)));
+  });
+}
+
+describe("ほかのプログラムがファイルを開いているとき", () => {
+  it(
+    "実習フォルダの中のファイルが開かれていると、次へは案内を出して止まり、何も変えない",
+    { skip: process.platform === "win32" ? false : "Windows でだけ、中のファイルが開かれているフォルダの名前を付け替えられない", timeout: 60_000 },
+    async () => {
+      const learner = cloneOrigin(origin);
+      assert.equal(run(learner, "start", ["alpha"]).status, 0);
+      // 共有を許さずに開いたファイルは読むことも拒まれるので、開く前に中身を取っておく
+      const before = learnerState(learner);
+      const tmp = isolatedTmpdir();
+      const holder = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", HOLD_FILE_SCRIPT], {
+        cwd: learner,
+        env: { ...process.env, OTEMOTO_HELD_FILE: join(learner, "story", "alpha", "main.ts") },
+      });
+      try {
+        await waitUntilOpened(holder);
+        const result = run(learner, "next", ["alpha", "01"], tmp.env);
+        assert.equal(result.status, 1, result.stdout);
+        assert.match(result.stderr, /実習フォルダの名前を付け替えられませんでした/);
+        assert.match(result.stderr, /使っているプログラムを閉じ/);
+      } finally {
+        await stopHolder(holder);
+      }
+      assert.deepEqual(learnerState(learner), before);
+      assert.deepEqual(readdirSync(tmp.dir), []);
+      assert.equal(run(learner, "next", ["alpha", "01"]).status, 0);
+      assertStep(learner, "alpha", "v1", "01");
+    },
+  );
 });

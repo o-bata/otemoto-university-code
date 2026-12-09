@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { FAULT_EXIT_CODE } from "../lib/fault.ts";
 import type { FaultStage } from "../lib/fault.ts";
+import { lockStop, recover } from "../lib/work-lock.ts";
 import {
   ALPHA,
   BETA,
   cloneOrigin,
   createOrigin,
   deadPid,
+  holdUnusedPid,
+  isolateGitForThisProcess,
+  isolatedTmpdir,
   learningEntries,
   readProgressJson,
   readText,
@@ -79,13 +83,15 @@ function stoppedLearner(stage: FaultStage): Learner {
 
 describe("確定の前に失敗したとき", () => {
   for (const stage of PRE_COMMIT) {
-    it(`${stage} で失敗すると、実習フォルダと状態ファイルがバイト単位で実行の前に戻り、一時的なものが残らない`, () => {
+    it(`${stage} で失敗すると、実習フォルダと状態ファイルがバイト単位で実行の前に戻り、一時的なものが残らない(Git の一時インデックスも)`, () => {
       const learner = learnerAtStep02();
-      const result = run(learner.repo, "next", ["alpha", "02"], { OTEMOTO_PROGRESS_FAULT: `fail:${stage}` });
+      const tmp = isolatedTmpdir();
+      const result = run(learner.repo, "next", ["alpha", "02"], { ...tmp.env, OTEMOTO_PROGRESS_FAULT: `fail:${stage}` });
       assert.equal(result.status, 1);
       assert.match(result.stderr, /置き換えを戻しました/);
       assertUnchanged(learner);
       assertNoLeftovers(learner.repo);
+      assert.deepEqual(readdirSync(tmp.dir), []);
     });
   }
 });
@@ -104,43 +110,56 @@ describe("確定の後に失敗したとき", () => {
   });
 });
 
+function assertRecoversAfterStop(learner: Learner, stage: FaultStage): void {
+  const stopped = learner.repo;
+  const leftover = { story: snapshot(join(stopped, "story")), learning: snapshot(join(stopped, ".learning")) };
+  for (const [command, args] of [
+    ["start", ["alpha", "--restart"]],
+    ["next", ["alpha", "02"]],
+  ] as const) {
+    const result = run(stopped, command, args);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /前の実行が途中で止まっています/);
+    assert.match(result.stderr, /node scripts\/start\.ts alpha --recover/);
+  }
+  assert.deepEqual({ story: snapshot(join(stopped, "story")), learning: snapshot(join(stopped, ".learning")) }, leftover);
+
+  const recovered = run(stopped, "start", ["alpha", "--recover"]);
+  assert.equal(recovered.status, 0, recovered.stderr);
+  if (stage === "after-state-renamed") {
+    assert.match(recovered.stdout, /仕上げました/);
+    assert.equal(readText(join(stopped, "story", "alpha", "main.ts")), stepFileContent("alpha", "v1", "02"));
+    assert.equal(readProgressJson(stopped, "alpha").currentStep, "03");
+    assertNoLeftovers(stopped);
+    return;
+  }
+  assert.match(recovered.stdout, /実行の前に戻しました/);
+  assertUnchanged(learner);
+  const kept = keptEntries(stopped);
+  if (stage === "after-new-moved" || stage === "after-state-temp-written") {
+    assert.equal(kept.length, 1);
+    assert.ok(recovered.stdout.includes(`story/${kept[0]}`));
+    assert.equal(readText(join(stopped, "story", kept[0] ?? "", "main.ts")), stepFileContent("alpha", "v1", "02"));
+  } else {
+    assert.deepEqual(kept, []);
+  }
+  assertNoLeftovers(stopped, kept);
+}
+
 describe("途中で止まったとき", () => {
   for (const stage of ALL_STAGES) {
-    it(`${stage} で止まると、始めると次へは --recover を案内し、--recover で戻すか仕上げる`, () => {
+    it(`${stage} で止まると、始めると次へは --recover を案内し、--recover で戻すか仕上げる`, async () => {
       const learner = stoppedLearner(stage);
       const stopped = learner.repo;
-      const leftover = { story: snapshot(join(stopped, "story")), learning: snapshot(join(stopped, ".learning")) };
-      for (const [command, args] of [
-        ["start", ["alpha", "--restart"]],
-        ["next", ["alpha", "02"]],
-      ] as const) {
-        const result = run(stopped, command, args);
-        assert.equal(result.status, 1);
-        assert.match(result.stderr, /前の実行が途中で止まっています/);
-        assert.match(result.stderr, /node scripts\/start\.ts alpha --recover/);
+      // Windows では止まった実行の番号がすぐほかのプロセスに使われ、印が「動いている」と読まれることがある。
+      // このテストで確かめるのは止まった後に戻せるかなので、どのプロセスにも使われていない番号に書き換える
+      const unused = await holdUnusedPid();
+      try {
+        writeLock(stopped, lockFrom(stopped, { pid: unused.pid }));
+        assertRecoversAfterStop(learner, stage);
+      } finally {
+        await unused.release();
       }
-      assert.deepEqual({ story: snapshot(join(stopped, "story")), learning: snapshot(join(stopped, ".learning")) }, leftover);
-
-      const recovered = run(stopped, "start", ["alpha", "--recover"]);
-      assert.equal(recovered.status, 0, recovered.stderr);
-      if (stage === "after-state-renamed") {
-        assert.match(recovered.stdout, /仕上げました/);
-        assert.equal(readText(join(stopped, "story", "alpha", "main.ts")), stepFileContent("alpha", "v1", "02"));
-        assert.equal(readProgressJson(stopped, "alpha").currentStep, "03");
-        assertNoLeftovers(stopped);
-        return;
-      }
-      assert.match(recovered.stdout, /実行の前に戻しました/);
-      assertUnchanged(learner);
-      const kept = keptEntries(stopped);
-      if (stage === "after-new-moved" || stage === "after-state-temp-written") {
-        assert.equal(kept.length, 1);
-        assert.ok(recovered.stdout.includes(`story/${kept[0]}`));
-        assert.equal(readText(join(stopped, "story", kept[0] ?? "", "main.ts")), stepFileContent("alpha", "v1", "02"));
-      } else {
-        assert.deepEqual(kept, []);
-      }
-      assertNoLeftovers(stopped, kept);
     });
   }
 
@@ -276,6 +295,15 @@ describe("作業中の印を確かめる", () => {
     assert.equal(result.status, 1);
     assert.match(result.stderr, /前の実行が途中で止まっています/);
     assert.deepEqual(snapshot(join(learner.repo, "story")), before);
+  });
+
+  it("印の番号がこの実行自身の番号でも、前の実行の印として扱い、--recover で戻せる", () => {
+    isolateGitForThisProcess();
+    const learner = stoppedLearner("after-new-moved");
+    writeLock(learner.repo, lockFrom(learner.repo, { pid: process.pid }));
+    assert.match(lockStop(learner.repo, "alpha")?.message ?? "", /前の実行が途中で止まっています/);
+    assert.equal(recover(learner.repo, "alpha").kind, "restored");
+    assertUnchanged(learner);
   });
 
   it("復元中の印が先にあると、--recover は何も変えずに止まる", () => {
