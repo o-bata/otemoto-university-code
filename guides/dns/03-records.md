@@ -21,15 +21,15 @@ node story/dns/main.ts
 ```text
 DNS サーバーを 127.0.0.1:1053 で起動した
 rabbit.test を問い合わせる
-  [サーバー] 問い合わせを読んだ: ID 22356、名前 rabbit.test、種類 A
+  [サーバー] 問い合わせを読んだ: ID 34919、名前 rabbit.test、種類 A
   [サーバー] 表で rabbit.test を引いた: 192.0.2.10 を返す
   [問い合わせた側] 答え: 192.0.2.10
 friend.test を問い合わせる
-  [サーバー] 問い合わせを読んだ: ID 53386、名前 friend.test、種類 A
+  [サーバー] 問い合わせを読んだ: ID 60696、名前 friend.test、種類 A
   [サーバー] 表で friend.test を引いた: 192.0.2.11 を返す
   [問い合わせた側] 答え: 192.0.2.11
 rabit.test を問い合わせる
-  [サーバー] 問い合わせを読んだ: ID 6989、名前 rabit.test、種類 A
+  [サーバー] 問い合わせを読んだ: ID 43630、名前 rabit.test、種類 A
   [サーバー] 表に rabit.test が無いので答えない
   [問い合わせた側] 答えを得られなかった: ETIMEOUT
 DNS サーバーを止めた
@@ -41,10 +41,12 @@ DNS サーバーを止めた
 
 どの実験もこのステップのコードのまま(表の 2 行で答える形)から 1 か所だけ変えて試す。結果の目安はそのときの数字。別の番号を試す前に、直前の実験で変えた所だけを元に戻す。戻さないと前の変更が残り、目安と違う数字になる。元の中身はこのステップのタグにあり、`git show dns/v1/03:story/dns/<ファイル>` で見られる(例 `git show dns/v1/03:story/dns/records.ts`)。「次へ」は次のステップに進むので、戻すのには使えない。
 
+dig を使う実験では、`node story/dns/main.ts --serve` でサーバーを起動したまま、別の端末で dig を実行する。終えたら `--serve` の端末で Ctrl+C を押してサーバーを止めてから、次の実験や確認コマンドに移る。止めないと 1053 番ポートが使われたままになり、`node story/dns/main.ts` は「別のプログラムが使っているので、DNS サーバーを起動できない」と出て止まる。
+
 1. うさぎのアドレスの末尾を変える: `records.ts` の `rabbit.test` の `"192.0.2.10"` を `"192.0.2.20"` にする → `rabbit.test` だけが `192.0.2.20` になり、`friend.test` は `192.0.2.11` のまま。名前を変えずに、答えのアドレスが変わる
 2. 大文字の名前で問い合わせる: `node story/dns/main.ts RABBIT.test`。dig があれば、`node story/dns/main.ts --serve` で起動したまま、別の端末で `dig @127.0.0.1 -p 1053 RABBIT.test` も → Node.js では、ログの名前が `rabbit.test` になる(送る側が小文字にそろえた)。dig では、ログの名前が `RABBIT.test` のまま届き、「表で rabbit.test を引いた」と出る(サーバーがそろえた)。どちらも `192.0.2.10` が返る
 3. 名前を 1 つ足す: `records.ts` に `["www.rabbit.test", "192.0.2.10"],` の行を足し、`node story/dns/main.ts www.rabbit.test` → 足す前は `ETIMEOUT`、足した後は `192.0.2.10`。2 つの名前が同じアドレスを指せる
-4. 小文字にそろえない(dig があれば): `server.ts` の `query.name.toLowerCase()` を `query.name` にし、`node story/dns/main.ts --serve` で起動したまま、別の端末で `dig @127.0.0.1 -p 1053 RABBIT.test` → ログに「表に RABBIT.test が無いので答えない」と出て、dig は「connection timed out」と出す。`node story/dns/main.ts` の結果は変わらない
+4. 小文字にそろえない(dig があれば): `server.ts` の `query.name.toLowerCase()` を `query.name` にし、`node story/dns/main.ts --serve` で起動したまま、別の端末で `dig @127.0.0.1 -p 1053 RABBIT.test` → ログに「表に RABBIT.test が無いので答えない」と出て、dig は「connection timed out」と出す。`--serve` の端末で Ctrl+C を押して止めてから `node story/dns/main.ts` を実行すると、結果は変わらない(Node.js は小文字で送るため)
 
 ## よくある疑問
 
