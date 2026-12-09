@@ -9,6 +9,21 @@
       "levels": {
         "beginner": { "first": "01", "last": "03" }
       }
+    },
+    {
+      "id": "cors",
+      "title": "CORS",
+      "version": "v1",
+      "stepCount": 3,
+      "levels": {
+        "beginner": { "first": "01", "last": "03" }
+      },
+      "stepTitles": {
+        "00": "端末からなら、API の本文が読める",
+        "01": "200 なのに、ページでは読めない",
+        "02": "応答にヘッダーを 1 行足すと、どうなる?",
+        "03": "カラスのページからも、読める?"
+      }
     }
   ]
 }
