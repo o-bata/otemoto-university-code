@@ -1,5 +1,4 @@
 import { spawnSync } from "node:child_process";
-import { realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseStep } from "./step.ts";
@@ -39,20 +38,24 @@ export function scriptsDirectory(moduleUrl: string): string {
   return resolve(dirname(fileURLToPath(moduleUrl)));
 }
 
-// リポジトリの最上位は、進行コマンドの置き場所(scripts/ の 1 つ上)で決める
+// リポジトリの最上位は、進行コマンドの置き場所(scripts/ の 1 つ上)で決める。
+// パスの文字列は比べない。大文字と小文字や Windows の短い名前(RUNNER~1 など)の書き方の違いで、同じフォルダが食い違うため。
+// --show-prefix は作業ツリーの外でも空を返すので、--is-inside-work-tree も一緒に見る
 export function findRepoRoot(scriptsDir: string): string {
   const root = resolve(scriptsDir, "..");
-  const result = runGit(root, ["rev-parse", "--show-toplevel"]);
+  const result = runGit(root, ["rev-parse", "--is-inside-work-tree", "--show-prefix"]);
   if (result.status !== 0) {
     throw new StopError(
       `${root} は Git のリポジトリではありません(ZIP でダウンロードしたものでは進められません)。`,
       "git clone でリポジトリを取り直してください。",
     );
   }
-  const top = withoutLineEnd(result.stdout);
-  if (realpathSync(top) !== realpathSync(root)) {
+  const [insideWorkTree, prefix] = result.stdout.split(/\r?\n/);
+  if (insideWorkTree !== "true" || prefix !== "") {
+    const top = runGit(root, ["rev-parse", "--show-toplevel"]);
+    const where = top.status === 0 ? `リポジトリの最上位(${withoutLineEnd(top.stdout)})` : "リポジトリの最上位";
     throw new StopError(
-      `進行コマンドの置き場所(${scriptsDir})が、リポジトリの最上位(${top})の scripts/ ではありません。`,
+      `進行コマンドの置き場所(${scriptsDir})が、${where}の scripts/ ではありません。`,
       "進行コマンドの置き場所を変えずに、リポジトリの最上位の scripts/ から実行してください。",
     );
   }
