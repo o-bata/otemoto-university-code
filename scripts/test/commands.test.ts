@@ -62,12 +62,14 @@ function symlinkOrSkip(t: TestContext, target: string, path: string): boolean {
 }
 
 // Windows では、名前が空白で終わる場所を Git が作れずにクローンが失敗する。
-// 作れなかったときは false を返し、名前の空白が取り除かれていないかも一覧で確かめる
+// その名前のせいで作れなかったと Git の出力で分かったときだけ false を返し、ほかの失敗はそのまま落とす。
+// 作れたときは、名前の空白が取り除かれていないかも一覧で確かめる
 function cloneIntoFolderNamedExactly(path: string): boolean {
   try {
     git(origin, ["clone", "-q", origin, path]);
   } catch (error) {
-    if (process.platform === "win32" && !existsSync(join(path, ".git"))) return false;
+    const invalidName = `could not create work tree dir '${path}': Invalid argument`;
+    if (process.platform === "win32" && error instanceof Error && error.message.includes(invalidName)) return false;
     throw error;
   }
   return readdirSync(dirname(path)).includes(basename(path));
@@ -388,8 +390,8 @@ describe("止まる場面", () => {
       assert.equal(result.status, 1);
       assert.match(result.stderr, /リポジトリの最上位/);
       for (const repo of [learner, elsewhere]) {
-        assert.deepEqual(storyEntries(repo), []);
-        assert.deepEqual(learningEntries(repo), []);
+        assert.ok(!existsSync(join(repo, "story")), `${repo} に story/ ができた`);
+        assert.ok(!existsSync(join(repo, ".learning")), `${repo} に .learning/ ができた`);
       }
     });
   }
@@ -640,9 +642,10 @@ describe("Git の使い方とネットワーク", () => {
   });
 });
 
-// story/alpha/main.ts をほかのプロセスとの共有を許さずに開き、標準入力が閉じられるまで開いたままにする
+// story/alpha/main.ts をほかのプロセスとの共有を許さずに開き、標準入力が閉じられるまで開いたままにする。
+// メソッドの例外は PowerShell の次の文を止めないので、開けなかったら合図を出さずに失敗で終わる
 const HOLD_FILE_SCRIPT = [
-  "$file = [System.IO.File]::Open($env:OTEMOTO_HELD_FILE, 'Open', 'Read', 'None')",
+  "try { $file = [System.IO.File]::Open($env:OTEMOTO_HELD_FILE, 'Open', 'Read', 'None') } catch { [Console]::Error.WriteLine($_); exit 1 }",
   "[Console]::Out.WriteLine('opened')",
   "[Console]::Out.Flush()",
   "[void][Console]::In.ReadToEnd()",
