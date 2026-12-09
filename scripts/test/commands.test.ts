@@ -61,6 +61,16 @@ function symlinkOrSkip(t: TestContext, target: string, path: string): boolean {
   }
 }
 
+function makeFolderNamedExactly(path: string): boolean {
+  try {
+    mkdirSync(path);
+  } catch (error) {
+    if (process.platform === "win32") return false;
+    throw error;
+  }
+  return readdirSync(dirname(path)).includes(basename(path));
+}
+
 let origin: string;
 before(() => {
   origin = createOrigin();
@@ -428,12 +438,13 @@ describe("ファイルの権限とパス", () => {
 
   it("クローンの場所の名前が空白で終わっていても進められる", (t) => {
     const learner = join(makeTempDir(), "learner ");
-    git(origin, ["clone", "-q", origin, learner]);
-    if (!readdirSync(dirname(learner)).includes("learner ")) {
+    // Windows では空白で終わる名前を作れない(取り除かれるか、Git が作れずに失敗する)ので、クローンの前に確かめる
+    if (!makeFolderNamedExactly(learner)) {
       if (process.platform !== "win32") assert.fail("名前が空白で終わるフォルダを作れなかった");
       t.skip("Windows では名前の終わりの空白が取り除かれ、空白で終わる場所を作れない");
       return;
     }
+    git(origin, ["clone", "-q", origin, learner]);
     const result = run(learner, "start", ["alpha"]);
     assert.equal(result.status, 0, result.stderr);
     assertStep(learner, "alpha", "v1", "00");
