@@ -1,11 +1,17 @@
 export const typeA = 1;
+const classInternet = 1;
 const headerLength = 12;
 const responseBit = 0x8000;
+const recursionDesiredBit = 0x0100;
+const ttlSeconds = 60;
 
 export type Query = {
   id: number;
+  recursionDesired: boolean;
   name: string;
   type: number;
+  // 名前、種類、クラスのバイト列。応答にそのまま写す
+  question: Buffer;
 };
 
 export function readQuery(message: Buffer): Query | undefined {
@@ -33,7 +39,25 @@ export function readQuery(message: Buffer): Query | undefined {
   if (offset + 4 > message.length) return undefined;
   return {
     id: message.readUInt16BE(0),
+    recursionDesired: (flags & recursionDesiredBit) !== 0,
     name: labels.join("."),
     type: message.readUInt16BE(offset),
+    question: message.subarray(headerLength, offset + 4),
   };
+}
+
+export function writeResponse(query: Query, address: string): Buffer {
+  const header = Buffer.alloc(headerLength);
+  header.writeUInt16BE(query.id, 0);
+  header.writeUInt16BE(responseBit | (query.recursionDesired ? recursionDesiredBit : 0), 2);
+  header.writeUInt16BE(1, 4);
+  header.writeUInt16BE(1, 6);
+  const name = query.question.subarray(0, query.question.length - 4);
+  const record = Buffer.alloc(14);
+  record.writeUInt16BE(typeA, 0);
+  record.writeUInt16BE(classInternet, 2);
+  record.writeUInt32BE(ttlSeconds, 4);
+  record.writeUInt16BE(4, 8);
+  address.split(".").forEach((part, index) => record.writeUInt8(Number(part), 10 + index));
+  return Buffer.concat([header, query.question, name, record]);
 }
