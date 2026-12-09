@@ -1,0 +1,127 @@
+import { spawnSync } from "node:child_process";
+import { realpathSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseStep } from "./step.ts";
+import type { Step } from "./step.ts";
+import { StopError, errorCode } from "./stop.ts";
+
+export type GitResult = { status: number; stdout: string; stderr: string };
+
+// 部分クローンで手元に無いオブジェクトを、Git がリモートへ取りに行かないようにする
+export function runGit(root: string, args: readonly string[], extraEnv: Record<string, string> = {}): GitResult {
+  const result = spawnSync("git", args, {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, GIT_NO_LAZY_FETCH: "1", ...extraEnv },
+  });
+  if (result.error) {
+    if (errorCode(result.error) === "ENOENT") {
+      throw new StopError("Git が見つかりません。", "Git を入れてから、もう一度実行してください。");
+    }
+    throw result.error;
+  }
+  return { status: result.status ?? 1, stdout: result.stdout, stderr: result.stderr };
+}
+
+export function scriptsDirectory(moduleUrl: string): string {
+  return resolve(dirname(fileURLToPath(moduleUrl)));
+}
+
+// リポジトリの最上位は、進行コマンドの置き場所(scripts/ の 1 つ上)で決める
+export function findRepoRoot(scriptsDir: string): string {
+  const root = resolve(scriptsDir, "..");
+  const result = runGit(root, ["rev-parse", "--show-toplevel"]);
+  if (result.status !== 0) {
+    throw new StopError(
+      `${root} は Git のリポジトリではありません(ZIP でダウンロードしたものでは進められません)。`,
+      "git clone でリポジトリを取り直してください。",
+    );
+  }
+  const top = result.stdout.trim();
+  if (realpathSync(top) !== realpathSync(root)) {
+    throw new StopError(
+      `進行コマンドの置き場所(${scriptsDir})が、リポジトリの最上位(${top})の scripts/ ではありません。`,
+      "進行コマンドの置き場所を変えずに、リポジトリの最上位の scripts/ から実行してください。",
+    );
+  }
+  return root;
+}
+
+export const PARTIAL_CLONE_KEY_PATTERN = "^remote\\..+\\.(promisor|partialclonefilter)$";
+
+export function partialCloneSettings(root: string): string[] {
+  const found: string[] = [];
+  const extension = runGit(root, ["config", "--get", "extensions.partialClone"]);
+  if (extension.status === 0) found.push(`extensions.partialClone=${extension.stdout.trim()}`);
+  const remotes = runGit(root, ["config", "--get-regexp", PARTIAL_CLONE_KEY_PATTERN]);
+  if (remotes.status === 0) {
+    found.push(...remotes.stdout.split("\n").filter((line) => line.trim() !== ""));
+  }
+  return found;
+}
+
+export function checkNotPartialClone(root: string): void {
+  const settings = partialCloneSettings(root);
+  if (settings.length === 0) return;
+  throw new StopError(
+    `${root} は部分クローン(--filter を付けたクローン)です(${settings.join("、")})。進行コマンドは、手元に無いファイルをリモートへ取りに行かないので、ここでは進められません。`,
+    [
+      `いまのクローン(${root})はそのまま残し、--filter を付けずに別の場所へ git clone し直してください。`,
+      "続きから進めるなら、いまのクローンの .learning/ と story/ を、どちらもそのまま新しいクローンに写してください(どちらも Git の管理の外なので、clone では入りません)。",
+    ].join("\n"),
+  );
+}
+
+export function tagName(story: string, version: string, step: Step): string {
+  return `${story}/${version}/${step}`;
+}
+
+export function listStepTags(root: string, story: string, version: string): Step[] {
+  const prefix = `refs/tags/${story}/${version}/`;
+  const result = runGit(root, ["for-each-ref", "--format=%(refname)", prefix]);
+  if (result.status !== 0) throw new Error(`git for-each-ref が失敗した: ${result.stderr.trim()}`);
+  const steps: Step[] = [];
+  for (const line of result.stdout.split("\n")) {
+    if (!line.startsWith(prefix)) continue;
+    const step = parseStep(line.slice(prefix.length));
+    if (step) steps.push(step);
+  }
+  return steps.sort();
+}
+
+export function missingTagStop(tag: string): StopError {
+  return new StopError(
+    `手元にタグ ${tag} がありません。`,
+    `git fetch origin --tags を実行してから、もう一度実行してください。`,
+  );
+}
+
+export function listTagProblem(detail: string): StopError {
+  return new StopError(`一覧とタグの不備: ${detail}。`, "運営に知らせてください。");
+}
+
+// repoRelativeDestination は最上位から見たパスで、末尾に / を付ける(checkout-index の --prefix)
+export function extractStoryFromTag(options: {
+  root: string;
+  story: string;
+  tag: string;
+  indexFile: string;
+  repoRelativeDestination: string;
+}): void {
+  const { root, story, tag, indexFile, repoRelativeDestination } = options;
+  const treeish = `${tag}:story/${story}`;
+  const object = runGit(root, ["rev-parse", "--verify", "--quiet", treeish]);
+  const tree = object.status === 0 ? runGit(root, ["rev-parse", "--verify", "--quiet", `${object.stdout.trim()}^{tree}`]) : object;
+  if (tree.status !== 0) throw listTagProblem(`タグ ${tag} に story/${story}/ がありません`);
+
+  const env = { GIT_INDEX_FILE: indexFile };
+  const read = runGit(root, ["read-tree", treeish], env);
+  if (read.status !== 0) throw new Error(`git read-tree が失敗した: ${read.stderr.trim()}`);
+  const checkout = runGit(root, ["checkout-index", "-a", `--prefix=${repoRelativeDestination}`], env);
+  if (checkout.status !== 0) throw new Error(`git checkout-index が失敗した: ${checkout.stderr.trim()}`);
+}
+
+export function indexDirectory(tmpRoot: string, token: string): string {
+  return join(tmpRoot, `otemoto-progress-index-${token}`);
+}
