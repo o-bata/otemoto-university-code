@@ -16,6 +16,14 @@ export function makeTempDir(): string {
   return dir;
 }
 
+// 進行コマンドが Git の一時インデックスを置くフォルダを、テストごとに空のフォルダにする。
+// os.tmpdir() は macOS と Linux では TMPDIR を、Windows では TEMP を先に見る
+export function isolatedTmpdir(): { dir: string; env: Record<string, string> } {
+  const dir = join(makeTempDir(), "progress-tmp");
+  mkdirSync(dir);
+  return { dir, env: { TMPDIR: dir, TEMP: dir, TMP: dir } };
+}
+
 export function removeTempDirs(): void {
   for (const dir of temporaryDirectories.splice(0)) rmSync(dir, { recursive: true, force: true });
 }
@@ -105,7 +113,7 @@ export const BETA: ListEntry = {
   levels: { beginner: { first: "01", last: "02" } },
 };
 
-// main(進行コマンド、package.json、.gitignore、試験用の一覧)と、空から始めたストーリーのブランチ 2 本
+// main(進行コマンド、package.json、.gitignore、.gitattributes、試験用の一覧)と、空から始めたストーリーのブランチ 2 本
 export function createOrigin(): string {
   const origin = join(makeTempDir(), "origin");
   mkdirSync(origin);
@@ -116,6 +124,7 @@ export function createOrigin(): string {
   });
   cpSync(join(REPO_ROOT, "package.json"), join(origin, "package.json"));
   cpSync(join(REPO_ROOT, ".gitignore"), join(origin, ".gitignore"));
+  cpSync(join(REPO_ROOT, ".gitattributes"), join(origin, ".gitattributes"));
   writeStoryList(origin, [ALPHA, BETA]);
   git(origin, ["add", "-A"]);
   git(origin, ["commit", "-q", "-m", "main"]);
@@ -153,7 +162,7 @@ export function snapshot(dir: string): Record<string, string> {
   const walk = (current: string): void => {
     for (const name of readdirSync(current).sort()) {
       const path = join(current, name);
-      const key = relative(dir, path);
+      const key = relative(dir, path).split(sep).join("/");
       const stats = lstatSync(path);
       if (stats.isSymbolicLink()) result[key] = `link:${readlinkSync(path)}`;
       else if (stats.isDirectory()) {

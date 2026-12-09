@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { FAULT_EXIT_CODE } from "../lib/fault.ts";
@@ -10,6 +10,7 @@ import {
   cloneOrigin,
   createOrigin,
   deadPid,
+  isolatedTmpdir,
   learningEntries,
   readProgressJson,
   readText,
@@ -79,13 +80,15 @@ function stoppedLearner(stage: FaultStage): Learner {
 
 describe("確定の前に失敗したとき", () => {
   for (const stage of PRE_COMMIT) {
-    it(`${stage} で失敗すると、実習フォルダと状態ファイルがバイト単位で実行の前に戻り、一時的なものが残らない`, () => {
+    it(`${stage} で失敗すると、実習フォルダと状態ファイルがバイト単位で実行の前に戻り、一時的なものが残らない(Git の一時インデックスも)`, () => {
       const learner = learnerAtStep02();
-      const result = run(learner.repo, "next", ["alpha", "02"], { OTEMOTO_PROGRESS_FAULT: `fail:${stage}` });
+      const tmp = isolatedTmpdir();
+      const result = run(learner.repo, "next", ["alpha", "02"], { ...tmp.env, OTEMOTO_PROGRESS_FAULT: `fail:${stage}` });
       assert.equal(result.status, 1);
       assert.match(result.stderr, /置き換えを戻しました/);
       assertUnchanged(learner);
       assertNoLeftovers(learner.repo);
+      assert.deepEqual(readdirSync(tmp.dir), []);
     });
   }
 });
