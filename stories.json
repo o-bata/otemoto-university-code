@@ -9,6 +9,15 @@
       "levels": {
         "beginner": { "first": "01", "last": "03" }
       }
+    },
+    {
+      "id": "font",
+      "title": "フォント・字形",
+      "version": "v1",
+      "stepCount": 8,
+      "levels": {
+        "beginner": { "first": "01", "last": "08" }
+      }
     }
   ]
 }
