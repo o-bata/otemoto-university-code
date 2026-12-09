@@ -14,4 +14,7 @@ export const regularFont: Font = {
       ".#...##.",
     ],
   },
+  cmap: {
+    "あ": 1,
+  },
 };
