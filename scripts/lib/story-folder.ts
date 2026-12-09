@@ -1,5 +1,5 @@
 import { mkdirSync, rmSync, unlinkSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fault } from "./fault.ts";
 import { isBusyError, pathExists, renameWithRetry } from "./files.ts";
 import { extractStoryFromTag } from "./repo.ts";
@@ -66,23 +66,17 @@ export function replaceStoryFolder(replacement: Replacement): ReplaceResult {
     mkdirSync(paths.newDir, { recursive: true });
     fault("after-new-written");
     if (hadFolder) {
-      renameWithRetry(paths.folder, paths.oldDir);
+      renameStoryFolder(paths.folder, paths.oldDir);
       movedOld = true;
       fault("after-old-moved");
     }
-    renameWithRetry(paths.newDir, paths.folder);
+    renameStoryFolder(paths.newDir, paths.folder);
     movedNew = true;
     fault("after-new-moved");
     commitStateFile({ root, story, token, before, after, bodyForNewFile: replacement.bodyForNewFile });
   } catch (error) {
     rollBack(paths, story, movedOld, movedNew);
     if (error instanceof StopError) throw error;
-    if (isBusyError(error)) {
-      throw new StopError(
-        `実習フォルダを置き換えられませんでした(${errorCode(error)}。ほかのプログラムが中のファイルを使っているか、書き込みの権限がありません)。置き換えを戻しました。`,
-        "使っているプログラムを閉じ、story/ に書き込めるかを確かめてから、もう一度実行してください。",
-      );
-    }
     const notWritable = notWritableStop(error);
     if (notWritable) throw new StopError(`${notWritable.message}置き換えを戻しました。`, notWritable.next);
     throw new StopError(
@@ -110,6 +104,20 @@ export function replaceStoryFolder(replacement: Replacement): ReplaceResult {
     lockLeft = paths.lock;
   }
   return { leftovers, lockLeft };
+}
+
+// 「ほかのプログラムが使っている」と案内するのは実習フォルダの付け替えだけにする。
+// 状態ファイルの書き込みなど、ほかの失敗は失敗したパスで案内する
+function renameStoryFolder(from: string, to: string): void {
+  try {
+    renameWithRetry(from, to);
+  } catch (error) {
+    if (!isBusyError(error)) throw error;
+    throw new StopError(
+      `実習フォルダの名前を付け替えられませんでした(${errorCode(error)}。ほかのプログラムが中のファイルを使っているか、${dirname(to)} に書き込みの権限がありません)。置き換えを戻しました。`,
+      `使っているプログラムを閉じ、${dirname(to)} に書き込めるかを確かめてから、もう一度実行してください。`,
+    );
+  }
 }
 
 function rollBack(paths: ReturnType<typeof storyPaths>, story: string, movedOld: boolean, movedNew: boolean): void {

@@ -352,6 +352,39 @@ describe("ファイルの権限とパス", () => {
     assert.equal(lstatSync(path).mode & 0o777, 0o600);
   });
 
+  it("状態ファイルの書き直しの一時ファイルも、作ったときから元の権限より広くならない", { skip: process.platform === "win32" }, () => {
+    const learner = cloneOrigin(origin);
+    run(learner, "start", ["alpha"]);
+    chmodSync(join(learner, ".learning", "alpha.md"), 0o600);
+    const umask = process.umask(0o022);
+    try {
+      const result = run(learner, "next", ["alpha", "01"], { OTEMOTO_PROGRESS_FAULT: "exit:after-state-temp-written" });
+      assert.equal(result.status, 99, result.stderr);
+    } finally {
+      process.umask(umask);
+    }
+    const temps = learningEntries(learner).filter((name) => name.startsWith(".alpha.md.tmp-"));
+    assert.equal(temps.length, 1);
+    assert.equal(lstatSync(join(learner, ".learning", temps[0] ?? "")).mode & 0o777, 0o600);
+  });
+
+  it("書き込めない .learning/ では、.learning/ の中の書き込めなかった場所を出し、何も変えずに止まる", { skip: process.platform === "win32" || process.getuid?.() === 0 }, () => {
+    const learner = cloneOrigin(origin);
+    run(learner, "start", ["alpha"]);
+    const before = learnerState(learner);
+    chmodSync(join(learner, ".learning"), 0o555);
+    try {
+      const result = run(learner, "next", ["alpha", "01"]);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /^止まりました: .*\.learning\/\.alpha\.md\.tmp-[0-9a-f]+ に書き込めませんでした\(EACCES\)。置き換えを戻しました。$/m);
+      assert.doesNotMatch(result.stderr, /ほかのプログラム|story\/ に書き込めるか/);
+      assert.deepEqual(learnerState(learner), before);
+      assert.deepEqual(storyEntries(learner), ["alpha"]);
+    } finally {
+      chmodSync(join(learner, ".learning"), 0o755);
+    }
+  });
+
   it("クローンの場所の名前が空白で終わっていても進められる", () => {
     const learner = join(makeTempDir(), "learner ");
     git(origin, ["clone", "-q", origin, learner]);
@@ -445,6 +478,23 @@ describe("Git の使い方とネットワーク", () => {
     assert.equal(started.status, 0, started.stderr);
     assertStep(learner, "alpha", "v1", "00");
   });
+
+  for (const name of ["unspecified", "unset"]) {
+    it(`filter=${name} と書かれ、その名前の filter が設定されていると、外のプログラムを動かさずに止まる`, () => {
+      const learner = cloneOrigin(origin);
+      const marker = join(makeTempDir(), "called");
+      const smudge = join(makeTempDir(), "smudge.sh");
+      writeFileSync(smudge, `#!/bin/sh\ntouch '${marker}'\ncat\n`);
+      chmodSync(smudge, 0o755);
+      git(learner, ["config", `filter.${name}.smudge`, smudge]);
+      writeFileSync(join(learner, ".git", "info", "attributes"), `main.ts filter=${name}\n`);
+      const result = run(learner, "start", ["alpha"]);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, new RegExp(`Git の filter 属性\\(${name}\\)が付いています`));
+      assert.ok(!existsSync(marker));
+      assert.deepEqual(storyEntries(learner), []);
+    });
+  }
 
   for (const [where, place] of [
     [".git/info/attributes", (repo: string) => join(repo, ".git", "info", "attributes")],

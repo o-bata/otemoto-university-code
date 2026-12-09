@@ -146,13 +146,19 @@ function checkNoFilter(root: string, env: Record<string, string>, where: string)
     const fields = result.stdout.split("\0");
     for (let index = 0; index + 2 < fields.length; index += 3) {
       const value = fields[index + 2];
-      if (value === "unspecified" || value === "unset") continue;
+      if ((value === "unspecified" || value === "unset") && !hasFilterDriver(root, value)) continue;
       throw new StopError(
         `${where} の ${fields[index]} に Git の filter 属性(${value})が付いています。進行コマンドは、外のプログラムを動かす filter を通して取り出しません。`,
         "自分で .gitattributes や .git/info/attributes、Git の設定に filter を足したときは、それを外してから、もう一度実行してください。足していなければ、運営に知らせてください。",
       );
     }
   }
+}
+
+// check-attr は、filter=unspecified や filter=unset と書いた値を、属性が無いときと同じ表示にする。
+// その名前の filter が設定されていなければ、どちらでも外のプログラムは動かない
+function hasFilterDriver(root: string, name: string): boolean {
+  return runGit(root, ["config", "--get-regexp", `^filter\\.${name}\\.`]).status === 0;
 }
 
 export function indexDirectory(tmpRoot: string, token: string): string {

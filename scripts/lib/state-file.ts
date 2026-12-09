@@ -298,11 +298,16 @@ export function commitStateFile(options: {
       ? { ...latest.state, progress: after }
       : { progress: after, body: options.bodyForNewFile, newline: "\n", bom: false };
   const temp = stateTempPath(root, story, token);
-  writeFileSync(temp, serializeStateFile(next), { flag: "wx" });
+  // 受講者が狭めた読み書きの権限を、書き直しの途中でも広げない。作るときから元の権限以下にし
+  // (本人の読み書きだけは足す)、書き終えてから元の権限にそろえる
+  const mode = latest.kind === "present" ? lstatSync(path).mode & 0o7777 : undefined;
+  writeFileSync(temp, serializeStateFile(next), {
+    flag: "wx",
+    ...(mode === undefined ? {} : { mode: (mode & 0o777) | 0o600 }),
+  });
   try {
-    // 受講者が狭めた読み書きの権限を、書き直しで広げない
-    if (latest.kind === "present") chmodSync(temp, lstatSync(path).mode & 0o7777);
     fault("after-state-temp-written");
+    if (mode !== undefined) chmodSync(temp, mode);
     renameWithRetry(temp, path);
   } catch (error) {
     rmSync(temp, { force: true });
