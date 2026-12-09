@@ -7,8 +7,7 @@ import type { RunResult } from "./helpers.ts";
 
 after(removeTempDirs);
 
-// start.ts は OS の区切り文字で相対パスを出す
-const ALPHA_STATE_LINE = `状態ファイル: ${join(".learning", "alpha.md")}`;
+const ALPHA_STATE_LINE = "状態ファイル: .learning/alpha.md";
 
 let origin: string;
 before(() => {

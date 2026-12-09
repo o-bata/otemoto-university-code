@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, unlinkSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join } from "node:path";
 import { fault } from "./fault.ts";
-import { isBusyError, pathExists, renameWithRetry } from "./files.ts";
+import { isBusyError, pathExists, pathForDisplay, renameWithRetry } from "./files.ts";
 import { extractStoryFromTag } from "./repo.ts";
 import { commitStateFile, progressOf, readStateFile, sameProgress } from "./state-file.ts";
 import type { Action, Progress } from "./state-file.ts";
@@ -151,10 +151,10 @@ export function describeLeftovers(root: string, storyId: string, leftovers: stri
   const lines: string[] = [];
   if (leftovers.length > 0) {
     lines.push("次のものを消せませんでした。中を確かめてから消してください。");
-    lines.push(...leftovers.map((path) => `  ${relative(root, path)}`));
+    lines.push(...leftovers.map((path) => `  ${pathForDisplay(root, path)}`));
   }
   if (lockLeft) {
-    lines.push(`作業中の印 ${relative(root, lockLeft)} を消せませんでした。次の実行で node scripts/start.ts ${storyId} --recover を案内されます。`);
+    lines.push(`作業中の印 ${pathForDisplay(root, lockLeft)} を消せませんでした。次の実行で node scripts/start.ts ${storyId} --recover を案内されます。`);
   }
   return lines;
 }
