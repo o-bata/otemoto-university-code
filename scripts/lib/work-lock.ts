@@ -146,6 +146,12 @@ export function isProcessAlive(pid: number): boolean {
   }
 }
 
+// 印はどれも、それを確かめる実行より前の実行が書いたもの。Windows は終わったプロセスの番号をすぐ次のプロセスに使うので、
+// 印の番号がこの実行自身の番号なら、前の実行は終わっている
+function isEarlierProcessAlive(pid: number): boolean {
+  return pid !== process.pid && isProcessAlive(pid);
+}
+
 function pidIn(text: string): number | undefined {
   try {
     const record = toRecord(JSON.parse(text));
@@ -174,7 +180,7 @@ export function lockStop(root: string, story: string): StopError | undefined {
   const text = readTextIfExists(lock);
   if (text === undefined) return undefined;
   const pid = pidIn(text);
-  if (pid !== undefined && isProcessAlive(pid)) {
+  if (pid !== undefined && isEarlierProcessAlive(pid)) {
     return new StopError(
       `別の進行コマンドが動いています(作業中の印 ${lock}、プロセス ${pid})。何も変えていません。`,
       "その進行コマンドが終わってから、もう一度実行してください。",
@@ -218,7 +224,7 @@ export function recover(root: string, story: string): RecoverResult {
   const recoveryLock: RecoveryLock = { format: 1, pid: process.pid, createdAt: localTimestamp() };
   if (!publishByLink(paths.recovering, paths.recoveringTemp, `${JSON.stringify(recoveryLock, null, 2)}\n`)) {
     const pid = pidIn(readTextIfExists(paths.recovering) ?? "");
-    const alive = pid !== undefined && isProcessAlive(pid);
+    const alive = pid !== undefined && isEarlierProcessAlive(pid);
     throw new StopError(
       alive
         ? `別の復元が動いています(復元中の印 ${paths.recovering}、プロセス ${pid})。何も変えていません。`
@@ -240,7 +246,7 @@ function recoverWithLock(root: string, story: string, ownPaths: ReturnType<typeo
   if (text === undefined) return { kind: "nothing" };
 
   const pid = pidIn(text);
-  if (pid !== undefined && isProcessAlive(pid)) {
+  if (pid !== undefined && isEarlierProcessAlive(pid)) {
     throw new StopError(
       `作業中の印 ${ownPaths.lock} のプロセス ${pid} が動いています。何も変えていません。`,
       "別の進行コマンドが終わるのを待ってから、もう一度実行してください。ほかに進行コマンドを動かしていないのに続くなら、番号を別のプログラムが使っているので、パソコンを再起動してから実行してください。",

@@ -4,12 +4,14 @@ import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { FAULT_EXIT_CODE } from "../lib/fault.ts";
 import type { FaultStage } from "../lib/fault.ts";
+import { lockStop, recover } from "../lib/work-lock.ts";
 import {
   ALPHA,
   BETA,
   cloneOrigin,
   createOrigin,
   deadPid,
+  isolateGitForThisProcess,
   isolatedTmpdir,
   learningEntries,
   readProgressJson,
@@ -279,6 +281,15 @@ describe("作業中の印を確かめる", () => {
     assert.equal(result.status, 1);
     assert.match(result.stderr, /前の実行が途中で止まっています/);
     assert.deepEqual(snapshot(join(learner.repo, "story")), before);
+  });
+
+  it("印の番号がこの実行自身の番号でも、前の実行の印として扱い、--recover で戻せる", () => {
+    isolateGitForThisProcess();
+    const learner = stoppedLearner("after-new-moved");
+    writeLock(learner.repo, lockFrom(learner.repo, { pid: process.pid }));
+    assert.match(lockStop(learner.repo, "alpha")?.message ?? "", /前の実行が途中で止まっています/);
+    assert.equal(recover(learner.repo, "alpha").kind, "restored");
+    assertUnchanged(learner);
   });
 
   it("復元中の印が先にあると、--recover は何も変えずに止まる", () => {
