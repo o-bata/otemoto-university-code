@@ -6,15 +6,18 @@ export type Font = {
   cmap: Record<string, number>;
 };
 
-export type Lookup = { char: string; glyphId: number };
+// 実際のフォントと同じく、字形 0 を表に無い文字の代わりにする
+export const MISSING_GLYPH_ID = 0;
+
+export type Lookup = { char: string; glyphId: number; missing: boolean };
 
 export function lookUpCmap(font: Font, text: string): Lookup[] {
   return [...text].map((char) => {
     const glyphId = font.cmap[char];
     if (glyphId === undefined) {
-      throw new Error(`「${char}」は${font.name}の cmap に無い`);
+      return { char, glyphId: MISSING_GLYPH_ID, missing: true };
     }
-    return { char, glyphId };
+    return { char, glyphId, missing: false };
   });
 }
 

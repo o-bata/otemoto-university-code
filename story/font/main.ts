@@ -3,7 +3,7 @@ import { glyphOf, lookUpCmap, type Font } from "./font.ts";
 import { regularFont } from "./regular.ts";
 import { boldFont } from "./bold.ts";
 
-const text = "あいあ";
+const text = "あいあう";
 
 console.log(`文字列: ${text}`);
 const regularCells = show(regularFont);
@@ -19,6 +19,6 @@ function show(font: Font) {
   console.log();
   console.log(font.name);
   console.log(drawRow(cells));
-  console.log(`文字 → 字形の番号: ${lookups.map((lookup) => `${lookup.char}→${lookup.glyphId}`).join(" ")}`);
+  console.log(`文字 → 字形の番号: ${lookups.map((lookup) => `${lookup.char}→${lookup.glyphId}${lookup.missing ? "(表に無い)" : ""}`).join(" ")}`);
   return cells;
 }
