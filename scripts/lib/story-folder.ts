@@ -5,7 +5,7 @@ import { isBusyError, pathExists, renameWithRetry } from "./files.ts";
 import { extractStoryFromTag } from "./repo.ts";
 import { commitStateFile, progressOf, readStateFile, sameProgress } from "./state-file.ts";
 import type { Action, Progress } from "./state-file.ts";
-import { StopError } from "./stop.ts";
+import { StopError, errorCode, notWritableStop } from "./stop.ts";
 import { createWorkLock, localTimestamp, newToken, storyPaths } from "./work-lock.ts";
 
 export type Replacement = {
@@ -79,10 +79,12 @@ export function replaceStoryFolder(replacement: Replacement): ReplaceResult {
     if (error instanceof StopError) throw error;
     if (isBusyError(error)) {
       throw new StopError(
-        "実習フォルダの名前を付け替えられませんでした(ほかのプログラムが中のファイルを使っているようです)。置き換えを戻しました。",
-        "使っているプログラムを閉じてから、もう一度実行してください。",
+        `実習フォルダを置き換えられませんでした(${errorCode(error)}。ほかのプログラムが中のファイルを使っているか、書き込みの権限がありません)。置き換えを戻しました。`,
+        "使っているプログラムを閉じ、story/ に書き込めるかを確かめてから、もう一度実行してください。",
       );
     }
+    const notWritable = notWritableStop(error);
+    if (notWritable) throw new StopError(`${notWritable.message}置き換えを戻しました。`, notWritable.next);
     throw new StopError(
       `置き換えの途中で失敗したので、置き換えを戻しました(${error instanceof Error ? error.message : String(error)})。`,
       "もう一度実行してください。",

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, cpSync, existsSync, lstatSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { extractStoryFromTag } from "../lib/repo.ts";
@@ -202,7 +202,50 @@ describe("始めると次へ", () => {
   });
 });
 
+function rewriteProgress(repo: string, story: string, change: Record<string, unknown>): void {
+  const path = join(repo, ".learning", `${story}.md`);
+  const text = readText(path);
+  const [, json, rest] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text) ?? [];
+  assert.ok(json !== undefined && rest !== undefined);
+  writeFileSync(path, `---\n${JSON.stringify({ ...JSON.parse(json), ...change }, null, 2)}\n---\n${rest}`);
+}
+
 describe("止まる場面", () => {
+  it("確認済みといまのステップが合わない状態ファイルでは、「次へ」は実習フォルダも状態ファイルも変えずに止まる", () => {
+    const learner = cloneOrigin(origin);
+    run(learner, "start", ["alpha"]);
+    run(learner, "next", ["alpha", "01"]);
+    rewriteProgress(learner, "alpha", { confirmedSteps: ["01", "02"] });
+    const before = learnerState(learner);
+    const result = run(learner, "next", ["alpha", "02"]);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /状態ファイル .* が読めません: confirmedSteps が \[01, 02\] で/);
+    assert.deepEqual(learnerState(learner), before);
+
+    const middle = cloneOrigin(origin);
+    run(middle, "start", ["alpha", "--level", "intermediate"]);
+    rewriteProgress(middle, "alpha", { confirmedSteps: ["03"] });
+    const middleBefore = learnerState(middle);
+    assert.equal(run(middle, "next", ["alpha", "03"]).status, 1);
+    assert.deepEqual(learnerState(middle), middleBefore);
+  });
+
+  it("書き込めない story/ では、OS のエラーのままではなく、書き込めない場所と次の操作を出して止まる", { skip: process.platform === "win32" || process.getuid?.() === 0 }, () => {
+    const learner = cloneOrigin(origin);
+    mkdirSync(join(learner, "story"));
+    chmodSync(join(learner, "story"), 0o555);
+    try {
+      const result = run(learner, "start", ["alpha"]);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /^止まりました: .*story.* に書き込めませんでした\(EACCES\)。$/m);
+      assert.match(result.stderr, /^次の操作: .*書き込めるか/m);
+      assert.deepEqual(storyEntries(learner), []);
+      assert.deepEqual(learningEntries(learner), []);
+    } finally {
+      chmodSync(join(learner, "story"), 0o755);
+    }
+  });
+
   it("引数が無いときは、使い方と一覧にある識別名と題名を出す", () => {
     const learner = cloneOrigin(origin);
     const result = run(learner, "start", []);
@@ -299,6 +342,25 @@ describe("止まる場面", () => {
   });
 });
 
+describe("ファイルの権限とパス", () => {
+  it("状態ファイルの読み書きの権限は、書き直しても変わらない", { skip: process.platform === "win32" }, () => {
+    const learner = cloneOrigin(origin);
+    run(learner, "start", ["alpha"]);
+    const path = join(learner, ".learning", "alpha.md");
+    chmodSync(path, 0o600);
+    assert.equal(run(learner, "next", ["alpha", "01"]).status, 0);
+    assert.equal(lstatSync(path).mode & 0o777, 0o600);
+  });
+
+  it("クローンの場所の名前が空白で終わっていても進められる", () => {
+    const learner = join(makeTempDir(), "learner ");
+    git(origin, ["clone", "-q", origin, learner]);
+    const result = run(learner, "start", ["alpha"]);
+    assert.equal(result.status, 0, result.stderr);
+    assertStep(learner, "alpha", "v1", "00");
+  });
+});
+
 describe("シンボリックリンク", () => {
   it("story が別のフォルダへのリンクだと止まり、リンク先は変わらない", () => {
     const learner = cloneOrigin(origin);
@@ -357,7 +419,7 @@ describe("シンボリックリンク", () => {
 });
 
 describe("Git の使い方とネットワーク", () => {
-  it("クローンした後に、ストーリーのブランチ、タグ、一覧の 1 行が足されたら、pull して始められる", () => {
+  it("クローンした後に、ストーリーのブランチ、タグ、一覧の 1 行が足されたら、main で git pull するだけで始められる", () => {
     const growing = createOrigin();
     const learner = cloneOrigin(growing);
     addStoryBranch(growing, { id: "gamma", steps: 1, versions: ["v1"] });
@@ -367,8 +429,7 @@ describe("Git の使い方とネットワーク", () => {
       { id: "gamma", title: "ガンマ", version: "v1", stepCount: 1, levels: { beginner: { first: "01", last: "01" } } },
     ]);
     git(growing, ["commit", "-q", "-am", "gamma を足す"]);
-    git(learner, ["pull", "-q", "--ff-only", "origin", "main"]);
-    git(learner, ["fetch", "-q", "origin", "--tags"]);
+    git(learner, ["pull", "-q", "--ff-only"]);
     const result = run(learner, "start", ["gamma"]);
     assert.equal(result.status, 0, result.stderr);
     assertStep(learner, "gamma", "v1", "00");
@@ -384,6 +445,27 @@ describe("Git の使い方とネットワーク", () => {
     assert.equal(started.status, 0, started.stderr);
     assertStep(learner, "alpha", "v1", "00");
   });
+
+  for (const [where, place] of [
+    [".git/info/attributes", (repo: string) => join(repo, ".git", "info", "attributes")],
+    ["作業ツリーの .gitattributes", (repo: string) => join(repo, ".gitattributes")],
+  ] as const) {
+    it(`${where} で filter 属性が付いていると、外のプログラムを動かさずに止まる`, () => {
+      const learner = cloneOrigin(origin);
+      const marker = join(makeTempDir(), "called");
+      const smudge = join(makeTempDir(), "smudge.sh");
+      writeFileSync(smudge, `#!/bin/sh\ntouch '${marker}'\ncat\n`);
+      chmodSync(smudge, 0o755);
+      git(learner, ["config", "filter.marker.smudge", smudge]);
+      writeFileSync(place(learner), "main.ts filter=marker\n");
+      const result = run(learner, "start", ["alpha"]);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /タグ alpha\/v1\/00 の story\/alpha\/ の main\.ts に Git の filter 属性\(marker\)が付いています/);
+      assert.ok(!existsSync(marker));
+      assert.deepEqual(storyEntries(learner), []);
+      assert.deepEqual(learningEntries(learner), []);
+    });
+  }
 
   it("origin の URL が存在しない場所でも動く", () => {
     const learner = cloneOrigin(origin);

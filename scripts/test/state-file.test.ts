@@ -72,10 +72,25 @@ describe("状態ファイル", () => {
     ["finished と currentStep が合わない", fileWith({ finished: true }), /finished が true なのに/],
     ["currentStep が範囲の外", fileWith({ currentStep: "05" }), /currentStep の 05/],
     ["confirmedSteps が startStep 以下", fileWith({ confirmedSteps: ["00", "01"] }), /confirmedSteps の 00/],
+    ["confirmedSteps にいまのステップが入っている", fileWith({ confirmedSteps: ["01", "02", "03"] }), /confirmedSteps が \[01, 02, 03\] で/],
+    ["confirmedSteps に同じステップが重なっている", fileWith({ currentStep: "04", confirmedSteps: ["01", "02", "02"] }), /confirmedSteps が/],
+    ["confirmedSteps のステップが飛んでいる", fileWith({ confirmedSteps: ["02"] }), /\[01, 02\] と合わない/],
+    [
+      "終えたのに confirmedSteps が lastStep まで無い",
+      fileWith({ currentStep: null, finished: true }),
+      /lastStepまでのステップ \[01, 02, 03, 04\] と合わない/,
+    ],
     ["log の項目の形が違う", fileWith({ log: [{ at: "x", action: "jump", version: "v1", step: "00" }] }), /action/],
     ["UTF-8 ではない", Buffer.concat([Buffer.from("---\n"), Buffer.from([0xff, 0xfe]), Buffer.from("\n---\n")]), /UTF-8/],
     ["format が大きい", fileWith({ format: 2 }), NewerStateFormat],
   ];
+  it("途中の難易度から始めたときは、飛ばしたステップの無い確認済みを読める", () => {
+    const fromMiddle = { startStep: "02", currentStep: "04", confirmedSteps: ["03"] };
+    assert.deepEqual(parseStateFile(fileWith(fromMiddle), "compression").progress.confirmedSteps, ["03"]);
+    const finished = { ...fromMiddle, currentStep: null, finished: true, confirmedSteps: ["03", "04"] };
+    assert.equal(parseStateFile(fileWith(finished), "compression").progress.finished, true);
+  });
+
   for (const [name, bytes, expected] of broken) {
     it(`${name}: 読めないとして止まる`, () => {
       assert.throws(() => parseStateFile(bytes, "compression"), expected);

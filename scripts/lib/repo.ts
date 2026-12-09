@@ -9,11 +9,17 @@ import { StopError, errorCode } from "./stop.ts";
 export type GitResult = { status: number; stdout: string; stderr: string };
 
 // 部分クローンで手元に無いオブジェクトを、Git がリモートへ取りに行かないようにする
-export function runGit(root: string, args: readonly string[], extraEnv: Record<string, string> = {}): GitResult {
+export function runGit(
+  root: string,
+  args: readonly string[],
+  extraEnv: Record<string, string> = {},
+  input?: string,
+): GitResult {
   const result = spawnSync("git", args, {
     cwd: root,
     encoding: "utf8",
     env: { ...process.env, GIT_NO_LAZY_FETCH: "1", ...extraEnv },
+    input,
   });
   if (result.error) {
     if (errorCode(result.error) === "ENOENT") {
@@ -22,6 +28,11 @@ export function runGit(root: string, args: readonly string[], extraEnv: Record<s
     throw result.error;
   }
   return { status: result.status ?? 1, stdout: result.stdout, stderr: result.stderr };
+}
+
+// パスの前後の空白はパスの一部なので、trim() ではなく行の終わりだけを外す
+function withoutLineEnd(text: string): string {
+  return text.replace(/\r?\n$/, "");
 }
 
 export function scriptsDirectory(moduleUrl: string): string {
@@ -38,7 +49,7 @@ export function findRepoRoot(scriptsDir: string): string {
       "git clone でリポジトリを取り直してください。",
     );
   }
-  const top = result.stdout.trim();
+  const top = withoutLineEnd(result.stdout);
   if (realpathSync(top) !== realpathSync(root)) {
     throw new StopError(
       `進行コマンドの置き場所(${scriptsDir})が、リポジトリの最上位(${top})の scripts/ ではありません。`,
@@ -118,8 +129,30 @@ export function extractStoryFromTag(options: {
   const env = { GIT_INDEX_FILE: indexFile };
   const read = runGit(root, ["read-tree", treeish], env);
   if (read.status !== 0) throw new Error(`git read-tree が失敗した: ${read.stderr.trim()}`);
+  checkNoFilter(root, env, `タグ ${tag} の story/${story}/`);
   const checkout = runGit(root, ["checkout-index", "-a", `--prefix=${repoRelativeDestination}`], env);
   if (checkout.status !== 0) throw new Error(`git checkout-index が失敗した: ${checkout.stderr.trim()}`);
+}
+
+// filter 属性の付いたファイルを取り出すと、Git LFS などの外のプログラムが動き、リモートへ取りに行くことがある。
+// 取り出しで読む属性は作業ツリーの .gitattributes とインデックスの両方なので、どちらの読み方でも確かめる
+function checkNoFilter(root: string, env: Record<string, string>, where: string): void {
+  const files = runGit(root, ["ls-files", "-z"], env);
+  if (files.status !== 0) throw new Error(`git ls-files が失敗した: ${files.stderr.trim()}`);
+  if (files.stdout === "") return;
+  for (const source of [[], ["--cached"]]) {
+    const result = runGit(root, ["check-attr", "-z", "--stdin", ...source, "filter"], env, files.stdout);
+    if (result.status !== 0) throw new Error(`git check-attr が失敗した: ${result.stderr.trim()}`);
+    const fields = result.stdout.split("\0");
+    for (let index = 0; index + 2 < fields.length; index += 3) {
+      const value = fields[index + 2];
+      if (value === "unspecified" || value === "unset") continue;
+      throw new StopError(
+        `${where} の ${fields[index]} に Git の filter 属性(${value})が付いています。進行コマンドは、外のプログラムを動かす filter を通して取り出しません。`,
+        "自分で .gitattributes や .git/info/attributes、Git の設定に filter を足したときは、それを外してから、もう一度実行してください。足していなければ、運営に知らせてください。",
+      );
+    }
+  }
 }
 
 export function indexDirectory(tmpRoot: string, token: string): string {

@@ -1,9 +1,9 @@
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fault } from "./fault.ts";
 import { renameWithRetry } from "./files.ts";
 import { missingKeys, toRecord, unexpectedKeys } from "./json.ts";
-import { isVersion, parseStep, stepNumber } from "./step.ts";
+import { isVersion, parseStep, stepFromNumber, stepNumber } from "./step.ts";
 import type { Step } from "./step.ts";
 import { StopError, errorCode } from "./stop.ts";
 import type { StoryEntry } from "./story-list.ts";
@@ -105,27 +105,43 @@ export function parseProgress(value: unknown, story: string): Progress {
 
   if (!Array.isArray(record.confirmedSteps)) throw new StateProblem("confirmedSteps が配列ではない");
   const confirmedSteps = record.confirmedSteps.map((value, index) => readStep(value, `confirmedSteps[${index}]`));
-  confirmedSteps.forEach((step, index) => {
+  for (const step of confirmedSteps) {
     if (!inRange(step)) throw new StateProblem(`confirmedSteps の ${step} が startStep と lastStep の範囲の外にある`);
-    const before = confirmedSteps[index - 1];
-    if (before !== undefined && stepNumber(before) >= stepNumber(step)) {
-      throw new StateProblem("confirmedSteps が小さい順に並んでいない");
-    }
-  });
+  }
 
   if (!Array.isArray(record.log)) throw new StateProblem("log が配列ではない");
   const log = record.log.map((entry, index) => readLogEntry(entry, index));
 
   const format: 1 = 1;
   const base = { format, story, version: record.version, startStep, lastStep, confirmedSteps, log };
+  let progress: Progress;
   if (record.finished === true) {
     if (record.currentStep !== null) throw new StateProblem("finished が true なのに currentStep が null ではない");
-    return { ...base, currentStep: null, finished: true };
+    progress = { ...base, currentStep: null, finished: true };
+  } else {
+    if (record.finished !== false) throw new StateProblem("finished が true でも false でもない");
+    const currentStep = readStep(record.currentStep, "currentStep");
+    if (!inRange(currentStep)) throw new StateProblem(`currentStep の ${currentStep} が startStep と lastStep の範囲の外にある`);
+    progress = { ...base, currentStep, finished: false };
   }
-  if (record.finished !== false) throw new StateProblem("finished が true でも false でもない");
-  const currentStep = readStep(record.currentStep, "currentStep");
-  if (!inRange(currentStep)) throw new StateProblem(`currentStep の ${currentStep} が startStep と lastStep の範囲の外にある`);
-  return { ...base, currentStep, finished: false };
+  checkConfirmedSteps(progress);
+  return progress;
+}
+
+// 進行コマンドは startStep の次から 1 つずつ確認済みにするので、確認済みは startStep の次から
+// currentStep の 1 つ前まで(終えたときは lastStep まで)の続いたステップにしかならない
+function checkConfirmedSteps(progress: Progress): void {
+  const lastConfirmed = progress.finished ? stepNumber(progress.lastStep) : stepNumber(progress.currentStep) - 1;
+  const expected: Step[] = [];
+  for (let number = stepNumber(progress.startStep) + 1; number <= lastConfirmed; number++) {
+    const step = stepFromNumber(number);
+    if (step) expected.push(step);
+  }
+  if (progress.confirmedSteps.join(",") === expected.join(",")) return;
+  const until = progress.finished ? "lastStep" : "currentStep の 1 つ前";
+  throw new StateProblem(
+    `confirmedSteps が [${progress.confirmedSteps.join(", ")}] で、startStep の次から${until}までのステップ [${expected.join(", ")}] と合わない`,
+  );
 }
 
 export function formatProgress(progress: Progress): string[] {
@@ -284,6 +300,8 @@ export function commitStateFile(options: {
   const temp = stateTempPath(root, story, token);
   writeFileSync(temp, serializeStateFile(next), { flag: "wx" });
   try {
+    // 受講者が狭めた読み書きの権限を、書き直しで広げない
+    if (latest.kind === "present") chmodSync(temp, lstatSync(path).mode & 0o7777);
     fault("after-state-temp-written");
     renameWithRetry(temp, path);
   } catch (error) {
