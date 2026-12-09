@@ -1,4 +1,14 @@
 {
   "format": 1,
-  "stories": []
+  "stories": [
+    {
+      "id": "compression",
+      "title": "ランレングス圧縮",
+      "version": "v1",
+      "stepCount": 3,
+      "levels": {
+        "beginner": { "first": "01", "last": "03" }
+      }
+    }
+  ]
 }
