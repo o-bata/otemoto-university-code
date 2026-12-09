@@ -1,10 +1,13 @@
-import { spawnSync } from "node:child_process";
-import type { SpawnSyncReturns } from "node:child_process";
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import type { ChildProcessWithoutNullStreams, SpawnSyncReturns } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isProcessAlive } from "../lib/work-lock.ts";
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -199,4 +202,74 @@ export function learningEntries(repo: string): string[] {
 export function deadPid(): number {
   const child = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" });
   return Number(child.stdout);
+}
+
+// 標準入力が閉じられるまで待つプロセスを終わらせる。終わらせないと、後片付けで一時フォルダを消せない
+export async function stopHolder(holder: ChildProcessWithoutNullStreams): Promise<void> {
+  if (holder.exitCode !== null || holder.signalCode !== null) return;
+  const exited = once(holder, "exit");
+  holder.stdin.end();
+  const timer = setTimeout(() => holder.kill(), 10_000);
+  await exited;
+  clearTimeout(timer);
+}
+
+export type UnusedPid = { pid: number; release: () => Promise<void> };
+
+// Linux の番号は 2^22(PID_MAX_LIMIT)未満、macOS の番号は 99999(PID_MAX)以下なので、2^22 はどのプロセスにも使われない
+const PID_ABOVE_LIMIT = 2 ** 22;
+
+// 終わったプロセスを開いたまま、その番号を出して、標準入力が閉じられるまで待つ。
+// Windows は、終わったプロセスを開いているプロセスがある間、その番号をほかのプロセスに使わない
+const HOLD_EXITED_PROCESS_SCRIPT = [
+  "try { " +
+    [
+      "$info = New-Object System.Diagnostics.ProcessStartInfo($env:ComSpec, '/d /c exit 0')",
+      "$info.UseShellExecute = $false",
+      "$info.CreateNoWindow = $true",
+      "$exited = [System.Diagnostics.Process]::Start($info)",
+      "$null = $exited.Handle",
+      "$id = $exited.Id",
+      "$exited.WaitForExit()",
+    ].join("; ") +
+    " } catch { [Console]::Error.WriteLine($_); exit 1 }",
+  "[Console]::Out.WriteLine($id)",
+  "[Console]::Out.Flush()",
+  "[void][Console]::In.ReadToEnd()",
+  "$exited.Dispose()",
+].join("; ");
+
+function readHeldPid(holder: ChildProcessWithoutNullStreams): Promise<number> {
+  return new Promise((resolve, reject) => {
+    let stdout = "";
+    let stderr = "";
+    holder.stdout.on("data", (chunk) => {
+      stdout += String(chunk);
+      const line = /^(\d+)\r?\n/.exec(stdout);
+      if (line) resolve(Number(line[1]));
+    });
+    holder.stderr.on("data", (chunk) => {
+      stderr += String(chunk);
+    });
+    holder.once("error", reject);
+    holder.once("exit", (code) => reject(new Error(`PowerShell が番号を出す前に終わった(${code}): ${stderr}`)));
+  });
+}
+
+// どのプロセスにも使われていないと分かっている番号を、release を呼ぶまで用意する。
+// 終わったプロセスの番号をそのまま使うと、ほかのプロセスに使い回されて「動いている」と読まれることがある
+export async function holdUnusedPid(): Promise<UnusedPid> {
+  if (process.platform !== "win32") {
+    assert.ok(!isProcessAlive(PID_ABOVE_LIMIT), `番号 ${PID_ABOVE_LIMIT} が使われている`);
+    return { pid: PID_ABOVE_LIMIT, release: async () => {} };
+  }
+  const holder = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", HOLD_EXITED_PROCESS_SCRIPT]);
+  try {
+    const pid = await readHeldPid(holder);
+    assert.ok(!isProcessAlive(pid), `終わったプロセスの番号 ${pid} が、動いていると読まれた`);
+    return { pid, release: () => stopHolder(holder) };
+  } catch (error) {
+    await stopHolder(holder);
+    throw error;
+  }
 }

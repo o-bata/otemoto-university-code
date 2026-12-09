@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import { once } from "node:events";
 import { appendFileSync, chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -26,6 +25,7 @@ import {
   run,
   snapshot,
   stepFileContent,
+  stopHolder,
   storyEntries,
   writeStoryList,
 } from "./helpers.ts";
@@ -666,16 +666,6 @@ function waitUntilOpened(holder: ChildProcessWithoutNullStreams): Promise<void> 
     holder.once("error", reject);
     holder.once("exit", (code) => reject(new Error(`PowerShell がファイルを開く前に終わった(${code}): ${stderr}`)));
   });
-}
-
-// 終わらせないと、後片付けで一時フォルダを消せない
-async function stopHolder(holder: ChildProcessWithoutNullStreams): Promise<void> {
-  if (holder.exitCode !== null || holder.signalCode !== null) return;
-  const exited = once(holder, "exit");
-  holder.stdin.end();
-  const timer = setTimeout(() => holder.kill(), 10_000);
-  await exited;
-  clearTimeout(timer);
 }
 
 describe("ほかのプログラムがファイルを開いているとき", () => {
