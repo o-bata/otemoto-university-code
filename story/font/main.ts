@@ -2,7 +2,7 @@ import { drawRow } from "./screen.ts";
 import { glyphOf, lookUpCmap, type Font } from "./font.ts";
 import { regularFont } from "./regular.ts";
 
-const text = "あああ";
+const text = "あいあ";
 
 console.log(`文字列: ${text}`);
 show(regularFont);
