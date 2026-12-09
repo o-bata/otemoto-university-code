@@ -29,4 +29,12 @@ describe("出力に出すパス", () => {
     const outside = resolve("elsewhere", "otemoto-progress-index-0123");
     assert.equal(pathForDisplay(root, outside), outside);
   });
+
+  // 別のドライブでは relative が ..\ で始まらない絶対パスを返すので、同じドライブの外とは別の分かれ道を通る。
+  // ドライブは文字列で書くだけで、実在しなくてよい
+  it("リポジトリと別のドライブの場所も、OS の書き方の絶対パスのまま出す", { skip: process.platform === "win32" ? false : "Windows でだけ、パスにドライブがある" }, () => {
+    const otherDrive = root.toUpperCase().startsWith("Z:") ? "Y:" : "Z:";
+    const outside = `${otherDrive}\\Temp\\otemoto-progress-index-0123`;
+    assert.equal(pathForDisplay(root, outside), outside);
+  });
 });
