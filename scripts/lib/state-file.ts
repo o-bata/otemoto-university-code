@@ -6,12 +6,12 @@ import { missingKeys, toRecord, unexpectedKeys } from "./json.ts";
 import { isVersion, parseStep, stepFromNumber, stepNumber } from "./step.ts";
 import type { Step } from "./step.ts";
 import { StopError, errorCode } from "./stop.ts";
-import type { StoryEntry } from "./story-list.ts";
+import { parseLevels, sortedLevels } from "./story-list.ts";
+import type { Levels, StoryEntry } from "./story-list.ts";
 
 export type Action = "start" | "restart" | "next";
 export type LogEntry = { at: string; action: Action; version: string; step: Step };
 type ProgressBase = {
-  format: 1;
   story: string;
   version: string;
   startStep: Step;
@@ -19,14 +19,16 @@ type ProgressBase = {
   confirmedSteps: Step[];
   log: LogEntry[];
 };
-export type Progress =
-  | (ProgressBase & { currentStep: Step; finished: false })
-  | (ProgressBase & { currentStep: null; finished: true });
+// format 1 は級の範囲を持たない(このリポジトリが format 2 を書く前に始めた状態ファイル)。
+// levels: null は JSON には書かない
+type FormatPart = { format: 1; levels: null } | { format: 2; levels: Levels };
+type StepPart = { currentStep: Step; finished: false } | { currentStep: null; finished: true };
+export type Progress = ProgressBase & FormatPart & StepPart;
 
 export type Newline = "\n" | "\r\n";
 export type StateFile = { progress: Progress; body: string; newline: Newline; bom: boolean };
 
-const PROGRESS_KEYS = [
+const PROGRESS_KEYS_FORMAT_1 = [
   "format",
   "story",
   "version",
@@ -37,6 +39,8 @@ const PROGRESS_KEYS = [
   "finished",
   "log",
 ] as const;
+const PROGRESS_KEYS_FORMAT_2 = [...PROGRESS_KEYS_FORMAT_1, "levels"] as const;
+export const NEWEST_STATE_FORMAT = 2;
 const LOG_KEYS = ["at", "action", "version", "step"] as const;
 const ACTION_BY_TEXT = new Map<string, Action>([
   ["start", "start"],
@@ -85,14 +89,15 @@ function readLogEntry(value: unknown, index: number): LogEntry {
 export function parseProgress(value: unknown, story: string): Progress {
   const record = toRecord(value);
   if (!record) throw new StateProblem("進み具合が JSON のオブジェクトではない");
-  if (typeof record.format === "number" && record.format > 1) {
+  if (typeof record.format === "number" && record.format > NEWEST_STATE_FORMAT) {
     throw new NewerStateFormat(`format が ${record.format}`);
   }
-  const missing = missingKeys(record, PROGRESS_KEYS);
+  if (record.format !== 1 && record.format !== 2) throw new StateProblem("format が 1 か 2 ではない");
+  const keys = record.format === 1 ? PROGRESS_KEYS_FORMAT_1 : PROGRESS_KEYS_FORMAT_2;
+  const missing = missingKeys(record, keys);
   if (missing.length > 0) throw new StateProblem(`項目 ${missing.join("、")} が無い`);
-  const extra = unexpectedKeys(record, PROGRESS_KEYS);
+  const extra = unexpectedKeys(record, keys);
   if (extra.length > 0) throw new StateProblem(`余計な項目 ${extra.join("、")} がある`);
-  if (record.format !== 1) throw new StateProblem("format が 1 ではない");
   if (record.story !== story) throw new StateProblem(`story がファイルの名前(${story})と違う`);
   if (typeof record.version !== "string" || !isVersion(record.version)) {
     throw new StateProblem("version が v と 1 以上の数字ではない");
@@ -112,8 +117,15 @@ export function parseProgress(value: unknown, story: string): Progress {
   if (!Array.isArray(record.log)) throw new StateProblem("log が配列ではない");
   const log = record.log.map((entry, index) => readLogEntry(entry, index));
 
-  const format: 1 = 1;
-  const base = { format, story, version: record.version, startStep, lastStep, confirmedSteps, log };
+  let formatPart: FormatPart;
+  if (record.format === 1) {
+    formatPart = { format: 1, levels: null };
+  } else {
+    const levels = parseLevels(record.levels, { number: stepNumber(lastStep), name: `lastStep(${lastStep})` });
+    if (!levels.ok) throw new StateProblem(levels.problem);
+    formatPart = { format: 2, levels: levels.levels };
+  }
+  const base = { ...formatPart, story, version: record.version, startStep, lastStep, confirmedSteps, log };
   let progress: Progress;
   if (record.finished === true) {
     if (record.currentStep !== null) throw new StateProblem("finished が true なのに currentStep が null ではない");
@@ -144,6 +156,15 @@ function checkConfirmedSteps(progress: Progress): void {
   );
 }
 
+function formatLevels(levels: Levels): string {
+  const text = (value: string): string => JSON.stringify(value);
+  const ranges = sortedLevels(levels).map((level) => {
+    const range = levels[level];
+    return range ? `${text(level)}: {"first": ${text(range.first)}, "last": ${text(range.last)}}` : "";
+  });
+  return `{${ranges.filter((range) => range !== "").join(", ")}}`;
+}
+
 export function formatProgress(progress: Progress): string[] {
   const text = (value: string): string => JSON.stringify(value);
   const lines = [
@@ -153,6 +174,7 @@ export function formatProgress(progress: Progress): string[] {
     `  "version": ${text(progress.version)},`,
     `  "startStep": ${text(progress.startStep)},`,
     `  "lastStep": ${text(progress.lastStep)},`,
+    ...(progress.format === 2 ? [`  "levels": ${formatLevels(progress.levels)},`] : []),
     `  "currentStep": ${progress.currentStep === null ? "null" : text(progress.currentStep)},`,
     `  "confirmedSteps": [${progress.confirmedSteps.map(text).join(", ")}],`,
     `  "finished": ${progress.finished},`,
