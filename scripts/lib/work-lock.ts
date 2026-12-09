@@ -194,8 +194,8 @@ export function createWorkLock(paths: ReturnType<typeof storyPaths>, lock: WorkL
 
 export type RecoverResult =
   | { kind: "nothing" }
-  | { kind: "restored"; progress: Progress | null; kept: string | undefined }
-  | { kind: "finished"; progress: Progress };
+  | { kind: "restored"; action: Action; progress: Progress | null; kept: string | undefined }
+  | { kind: "finished"; action: Action; before: Progress | null; progress: Progress };
 
 function listingOf(storyDir: string, story: string): string {
   let names: string[];
@@ -280,13 +280,13 @@ function recoverWithLock(root: string, story: string, ownPaths: ReturnType<typeo
     if (pathExists(paths.kept)) kept = paths.kept;
     removeAll([paths.newDir, paths.stateTemp, paths.lockTemp, paths.indexDir]);
     unlinkSync(paths.lock);
-    return { kind: "restored", progress: lock.before, kept };
+    return { kind: "restored", action: lock.action, progress: lock.before, kept };
   }
 
   if (sameProgress(current, lock.after)) {
     removeAll([paths.oldDir, paths.newDir, paths.stateTemp, paths.lockTemp, paths.indexDir]);
     unlinkSync(paths.lock);
-    return { kind: "finished", progress: lock.after };
+    return { kind: "finished", action: lock.action, before: lock.before, progress: lock.after };
   }
 
   throw new StopError(

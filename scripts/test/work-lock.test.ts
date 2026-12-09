@@ -14,7 +14,8 @@ import { cloneOrigin, createOrigin, git, isolateGitForThisProcess, makeTempDir, 
 after(removeTempDirs);
 
 const afterProgress: Progress = {
-  format: 1,
+  format: 2,
+  levels: { beginner: { first: "01", last: "02" }, intermediate: { first: "03", last: "03" } },
   story: "alpha",
   version: "v1",
   startStep: "00",

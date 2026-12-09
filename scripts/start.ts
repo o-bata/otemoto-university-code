@@ -3,13 +3,14 @@ import { parseArgs } from "node:util";
 import { commonChecks, openRepository, usageStop } from "./lib/common-checks.ts";
 import { pathExists } from "./lib/files.ts";
 import { listStepTags, listTagProblem, scriptsDirectory, tagName } from "./lib/repo.ts";
+import { ACTION_LABEL, currentStepLine, nextResultLines, startResultLines } from "./lib/result-lines.ts";
 import { initialBody, readStateFile, stateFilePath } from "./lib/state-file.ts";
 import type { Progress } from "./lib/state-file.ts";
 import { nextStep, previousStep, stepFromNumber } from "./lib/step.ts";
 import type { Step } from "./lib/step.ts";
 import { StopError, runCommand } from "./lib/stop.ts";
 import { describeLeftovers, replaceStoryFolder } from "./lib/story-folder.ts";
-import { LEVEL_LABEL, parseLevel, sortedLevels } from "./lib/story-list.ts";
+import { LEVEL_LABEL, levelsFor, parseLevel, sortedLevels } from "./lib/story-list.ts";
 import type { StoryEntry } from "./lib/story-list.ts";
 import { localTimestamp, recover, storyPaths } from "./lib/work-lock.ts";
 
@@ -101,7 +102,8 @@ function start(storyId: string, levelText: string | undefined, restart: boolean)
   const before = existing.kind === "present" ? existing.state.progress : null;
   const action = before ? "restart" : "start";
   const after: Progress = {
-    format: 1,
+    format: 2,
+    levels: story.levels,
     story: story.id,
     version: story.version,
     startStep,
@@ -123,11 +125,7 @@ function start(storyId: string, levelText: string | undefined, restart: boolean)
     bodyForNewFile: initialBody(story),
   });
 
-  const lines = [
-    `${tag} を story/${story.id}/ に出しました。`,
-    `状態ファイル: ${shownStatePath}`,
-    `いまのステップ: ${currentStep}`,
-  ];
+  const lines = startResultLines(after.levels, after, shownStatePath);
   lines.push(...describeLeftovers(root, story.id, result.leftovers, result.lockLeft));
   process.stdout.write(`${lines.join("\n")}\n`);
 }
@@ -139,14 +137,26 @@ function runRecover(storyId: string): void {
     process.stdout.write(`${story.id} に復元するものはありません。\n`);
     return;
   }
-  const progress = result.progress;
-  const step = progress ? (progress.currentStep ?? "なし(終えています)") : "なし(まだ始めていません)";
-  const lines = [
-    result.kind === "restored" ? "途中で止まった実行を、実行の前に戻しました。" : "途中で止まった実行を仕上げました。",
-    `いまのステップ: ${step}`,
-  ];
-  if (result.kind === "restored" && result.kept) {
-    lines.push(`実行の途中で置いた実習フォルダを ${relative(root, result.kept)} に残しました。中を確かめてから、要らなければ消してください。`);
+  const name = ACTION_LABEL[result.action];
+  const lines: string[] = [];
+  if (result.kind === "finished") {
+    const after = result.progress;
+    const levels = levelsFor(after, story);
+    lines.push(`途中で止まった「${name}」を仕上げました。`);
+    if (result.action === "next" && result.before) {
+      lines.push(...nextResultLines(levels, result.before, after));
+    } else if (result.action === "next") {
+      lines.push(currentStepLine(levels, after));
+    } else {
+      lines.push(...startResultLines(levels, after, relative(root, stateFilePath(root, story.id))));
+    }
+  } else {
+    const progress = result.progress;
+    lines.push(`途中で止まった「${name}」を、実行の前に戻しました。`);
+    lines.push(progress ? currentStepLine(levelsFor(progress, story), progress) : "いまのステップ: なし(まだ始めていません)");
+    if (result.kept) {
+      lines.push(`実行の途中で置いた実習フォルダを ${relative(root, result.kept)} に残しました。中を確かめてから、要らなければ消してください。`);
+    }
   }
   process.stdout.write(`${lines.join("\n")}\n`);
 }

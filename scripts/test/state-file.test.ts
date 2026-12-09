@@ -6,16 +6,19 @@ import {
   NewerStateFormat,
   ProgressChanged,
   commitStateFile,
+  formatProgress,
   parseStateFile,
   serializeStateFile,
 } from "../lib/state-file.ts";
 import type { Progress, StateFile } from "../lib/state-file.ts";
+import type { Levels } from "../lib/story-list.ts";
 import { makeTempDir, removeTempDirs } from "./helpers.ts";
 
 after(removeTempDirs);
 
 const progress: Progress = {
-  format: 1,
+  format: 2,
+  levels: { beginner: { first: "01", last: "04" } },
   story: "compression",
   version: "v1",
   startStep: "00",
@@ -32,8 +35,14 @@ const progress: Progress = {
 
 const body = "\n# 記録\n\n---\n\n- 記録の中の --- の行も残る\n";
 
-function fileWith(change: Record<string, unknown>): Buffer {
-  const json = JSON.stringify({ ...progress, ...change }, null, 2);
+const formatOne: Progress = { ...progress, format: 1, levels: null, currentStep: "03", finished: false };
+
+function jsonOf(value: Progress): Record<string, unknown> {
+  return JSON.parse(formatProgress(value).join("\n"));
+}
+
+function fileWith(change: Record<string, unknown>, base: Progress = progress): Buffer {
+  const json = JSON.stringify({ ...jsonOf(base), ...change }, null, 2);
   return Buffer.from(`---\n${json}\n---\n${body}`);
 }
 
@@ -49,6 +58,23 @@ describe("状態ファイル", () => {
     const text = serializeStateFile({ progress, body: "", newline: "\n", bom: false });
     assert.match(text, /^ {2}"confirmedSteps": \["01", "02"\],$/m);
     assert.match(text, /^ {4}\{"at": "2026-12-09T20:00:00\+09:00", "action": "start", "version": "v1", "step": "00"\},$/m);
+  });
+
+  it("級の範囲は lastStep の次の行に 1 行で書き、入門、中級、上級の順に並べる", () => {
+    const levels: Levels = { intermediate: { first: "03", last: "04" }, beginner: { first: "01", last: "02" } };
+    const text = serializeStateFile({ progress: { ...progress, levels }, body: "", newline: "\n", bom: false });
+    assert.match(
+      text,
+      /^ {2}"lastStep": "04",\n {2}"levels": \{"beginner": \{"first": "01", "last": "02"\}, "intermediate": \{"first": "03", "last": "04"\}\},$/m,
+    );
+  });
+
+  it("format 1(級の範囲が無い)も読め、format 1 のまま書き戻す", () => {
+    const state: StateFile = { progress: formatOne, body, newline: "\n", bom: false };
+    const text = serializeStateFile(state);
+    assert.doesNotMatch(text, /"levels"/);
+    assert.match(text, /^ {2}"format": 1,$/m);
+    assert.deepEqual(parseStateFile(Buffer.from(text), "compression"), state);
   });
 
   it("CRLF と BOM のファイルは、そのまま CRLF と BOM で書き戻す", () => {
@@ -82,7 +108,22 @@ describe("状態ファイル", () => {
     ],
     ["log の項目の形が違う", fileWith({ log: [{ at: "x", action: "jump", version: "v1", step: "00" }] }), /action/],
     ["UTF-8 ではない", Buffer.concat([Buffer.from("---\n"), Buffer.from([0xff, 0xfe]), Buffer.from("\n---\n")]), /UTF-8/],
-    ["format が大きい", fileWith({ format: 2 }), NewerStateFormat],
+    ["format が大きい", fileWith({ format: 3 }), NewerStateFormat],
+    ["format が 0", fileWith({ format: 0 }), /format が 1 か 2 ではない/],
+    ["format 1 に levels がある", fileWith({ levels: progress.levels }, formatOne), /余計な項目 levels/],
+    ["format 2 に levels が無い", fileWith({ levels: undefined }), /項目 levels が無い/],
+    ["levels に知らない級がある", fileWith({ levels: { expert: { first: "01", last: "04" } } }), /知らない難易度 expert/],
+    [
+      "levels にすき間がある",
+      fileWith({ levels: { beginner: { first: "01", last: "02" }, intermediate: { first: "04", last: "04" } } }),
+      /すき間か重なり/,
+    ],
+    [
+      "levels が重なっている",
+      fileWith({ levels: { beginner: { first: "01", last: "03" }, intermediate: { first: "03", last: "04" } } }),
+      /すき間か重なり/,
+    ],
+    ["levels が lastStep で終わらない", fileWith({ levels: { beginner: { first: "01", last: "03" } } }), /lastStep\(04\)で終わっていない/],
   ];
   it("途中の難易度から始めたときは、飛ばしたステップの無い確認済みを読める", () => {
     const fromMiddle = { startStep: "02", currentStep: "04", confirmedSteps: ["03"] };
@@ -100,7 +141,7 @@ describe("状態ファイル", () => {
 
 describe("状態ファイルの書き戻し", () => {
   const story = "compression";
-  const advanced: Progress = { ...progress, currentStep: "04", confirmedSteps: ["01", "02", "03"] };
+  const advanced: Progress = { ...progress, currentStep: "04", confirmedSteps: ["01", "02", "03"], finished: false };
 
   function setUp(): string {
     const root = makeTempDir();
