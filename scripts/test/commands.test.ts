@@ -61,11 +61,13 @@ function symlinkOrSkip(t: TestContext, target: string, path: string): boolean {
   }
 }
 
-function makeFolderNamedExactly(path: string): boolean {
+// Windows では、名前が空白で終わる場所を Git が作れずにクローンが失敗する。
+// 作れなかったときは false を返し、名前の空白が取り除かれていないかも一覧で確かめる
+function cloneIntoFolderNamedExactly(path: string): boolean {
   try {
-    mkdirSync(path);
+    git(origin, ["clone", "-q", origin, path]);
   } catch (error) {
-    if (process.platform === "win32") return false;
+    if (process.platform === "win32" && !existsSync(join(path, ".git"))) return false;
     throw error;
   }
   return readdirSync(dirname(path)).includes(basename(path));
@@ -438,13 +440,11 @@ describe("ファイルの権限とパス", () => {
 
   it("クローンの場所の名前が空白で終わっていても進められる", (t) => {
     const learner = join(makeTempDir(), "learner ");
-    // Windows では空白で終わる名前を作れない(取り除かれるか、Git が作れずに失敗する)ので、クローンの前に確かめる
-    if (!makeFolderNamedExactly(learner)) {
-      if (process.platform !== "win32") assert.fail("名前が空白で終わるフォルダを作れなかった");
-      t.skip("Windows では名前の終わりの空白が取り除かれ、空白で終わる場所を作れない");
+    if (!cloneIntoFolderNamedExactly(learner)) {
+      if (process.platform !== "win32") assert.fail("名前が空白で終わる場所にクローンを作れなかった");
+      t.skip("Windows では名前が空白で終わる場所にクローンを作れない(Git for Windows が作れずに失敗する)");
       return;
     }
-    git(origin, ["clone", "-q", origin, learner]);
     const result = run(learner, "start", ["alpha"]);
     assert.equal(result.status, 0, result.stderr);
     assertStep(learner, "alpha", "v1", "00");
