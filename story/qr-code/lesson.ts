@@ -1,8 +1,9 @@
-import { boardRows, type Lesson } from "./display.ts";
+import { boardRows, wordBits, type Lesson } from "./display.ts";
 import { numericBits, dataWords } from "./numeric.ts";
 import { correctionWords, compareWords } from "./checks.ts";
 import { cornerBoard, boardCounts } from "./board.ts";
 import { addPatterns } from "./patterns.ts";
+import { placeData } from "./place.ts";
 
 const digits = "314159";
 
@@ -18,6 +19,9 @@ export function buildLesson(): Lesson {
   lines.push(`符号語: ${words.length} 個（${words.length * 8} ビット）`, compareWords(digits, words));
   const board = cornerBoard();
   addPatterns(board);
+  const stream = wordBits(words);
+  const placed = placeData(board, stream);
+  lines.push(`配置: ${placed}/${stream.length} ビット`);
   lines.push(boardCounts(board));
   return { lines, rows: boardRows(board), quietZone: 0 };
 }
