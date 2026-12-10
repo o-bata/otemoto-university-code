@@ -4,8 +4,10 @@ import { correctionWords, compareWords } from "./checks.ts";
 import { cornerBoard, boardCounts } from "./board.ts";
 import { addPatterns } from "./patterns.ts";
 import { placeData } from "./place.ts";
+import { applyMask } from "./mask.ts";
 
 const digits = "314159";
+const maskNumber = 0;
 
 export function buildLesson(): Lesson {
   const lines = [`入力: ${digits}（${digits.length} 桁）`];
@@ -22,6 +24,8 @@ export function buildLesson(): Lesson {
   const stream = wordBits(words);
   const placed = placeData(board, stream);
   lines.push(`配置: ${placed}/${stream.length} ビット`);
+  const flipped = applyMask(board, maskNumber);
+  lines.push(`マスク ${maskNumber}: ${flipped} マス反転`);
   lines.push(boardCounts(board));
   return { lines, rows: boardRows(board), quietZone: 0 };
 }
