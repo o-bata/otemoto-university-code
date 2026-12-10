@@ -1,10 +1,11 @@
-import { type Lesson } from "./display.ts";
+import { bitRows, type Lesson } from "./display.ts";
+import { numericBits } from "./numeric.ts";
 
 const digits = "314159";
 
 export function buildLesson(): Lesson {
   const lines = [`入力: ${digits}（${digits.length} 桁）`];
-  lines.push("盤面: 21×21 マス");
-  const rows = Array.from({ length: 21 }, () => Array<boolean>(21).fill(false));
-  return { lines, rows, quietZone: 0 };
+  const bits = numericBits(digits);
+  lines.push(`ビット列: ${bits}（${bits.length} ビット）`);
+  return { lines, rows: bitRows(bits), quietZone: 0 };
 }
