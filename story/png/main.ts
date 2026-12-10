@@ -1,7 +1,8 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { drawPicture, height, makePicture, width } from "./picture.ts";
 import { compressRows } from "./pixels.ts";
 import { makePng } from "./png.ts";
+import { readChunks } from "./read-png.ts";
 
 const original = makePicture((x, y) => {
   const gray = (x + y) % 2 === 0 ? 0 : 255;
@@ -20,4 +21,16 @@ function writePicture(name: string, rgb: Buffer): void {
   const png = makePng(width, height, compressed);
   writeFileSync(file, png);
   console.log(`story/png/${name}　${png.length} バイト`);
+  const saved = readFileSync(file);
+  const chunks = readChunks(saved);
+  console.log("シグネチャ 8 バイト");
+  let total = 8;
+  for (const { type, data } of chunks) {
+    const size = data.length + 12;
+    total += size;
+    console.log(`${type} ${size} バイト（中身 ${data.length}）`);
+  }
+  console.log(`内訳の合計 ${total} / ファイル ${saved.length} バイト`);
+  const idat = chunks.find(chunk => chunk.type === "IDAT")!;
+  console.log(`IDAT の中身以外 ${total - idat.data.length} バイト（シグネチャ + IHDR + IDAT の枠 12 + IEND）`);
 }
