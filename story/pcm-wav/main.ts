@@ -6,9 +6,11 @@ import { encodeWav } from "./wav.ts";
 
 const base = { frequency: 440, amplitude: 2048, sampleRate: 44100, seconds: 1 };
 const high = { ...base, frequency: 880 };
+const quiet = { ...high, amplitude: 1024 };
 const sounds = [
   { name: "base.wav", tone: base, playbackRate: base.sampleRate },
   { name: "high.wav", tone: high, playbackRate: high.sampleRate },
+  { name: "quiet.wav", tone: quiet, playbackRate: quiet.sampleRate },
 ];
 
 const prepared = sounds.map(({ name, tone, playbackRate }) => {
