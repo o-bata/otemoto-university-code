@@ -16,6 +16,8 @@ export function openStore(dataFile: string) {
       const [command, key, value, ...extra] = line.split(" ");
       if (command === "put" && key !== undefined && value !== undefined && extra.length === 0) {
         memory.set(key, value);
+      } else if (command === "delete" && key !== undefined && value === undefined) {
+        memory.delete(key);
       } else {
         console.log(`  [読み直し] 形が崩れていて読めない行: ${line}`);
       }
@@ -38,7 +40,8 @@ export function openStore(dataFile: string) {
       return memory.get(key);
     },
     delete(key: string): void {
-      console.log("  [ストア] delete はまだ作っていない");
+      memory.delete(key);
+      appendLine(`delete ${key}`);
     },
   };
 }
