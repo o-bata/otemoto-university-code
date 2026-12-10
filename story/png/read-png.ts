@@ -1,3 +1,4 @@
+import { crc32 } from "node:zlib";
 import { signature } from "./png.ts";
 
 export function readChunks(file: Buffer) {
@@ -13,7 +14,9 @@ export function readChunks(file: Buffer) {
       throw new Error(`${type} が見つかりません`);
     }
     const data = file.subarray(offset + 8, end);
-    chunks.push({ type, offset, data });
+    const recorded = file.readUInt32BE(end);
+    const calculated = crc32(file.subarray(offset + 4, end));
+    chunks.push({ type, offset, data, recorded, calculated });
     offset = end + 4;
   }
   if (offset !== file.length) throw new Error("IEND の後にデータがあります");

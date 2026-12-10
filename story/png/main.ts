@@ -45,4 +45,13 @@ function writePicture(name: string, rgb: Buffer): void {
   }
   console.log(`${matches}/${width * height} 画素一致`);
   if (matches !== width * height) process.exitCode = 1;
+  for (const { type, recorded, calculated } of chunks) {
+    const same = recorded === calculated;
+    console.log(`${type}　記録 ${hex(recorded)}　再計算 ${hex(calculated)}　${same ? "一致" : "不一致"}`);
+    if (!same) process.exitCode = 1;
+  }
+}
+
+function hex(crc: number): string {
+  return crc.toString(16).padStart(8, "0");
 }
