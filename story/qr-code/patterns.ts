@@ -24,3 +24,9 @@ export function addPatterns(board: Board) {
     board[y]![x] = { dark: false, role: "機能" };
   });
 }
+
+export function writeFormat(board: Board, format: number) {
+  forEachFormatCell((x, y, bit) => {
+    board[y]![x]!.dark = ((format >>> bit) & 1) === 1;
+  });
+}
