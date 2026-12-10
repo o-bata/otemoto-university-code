@@ -12,7 +12,12 @@ const original = makePicture((x, y) => {
 drawPicture(original);
 console.log(`${width * height} 画素、RGB ${original.length} バイト`);
 
+const changed = Buffer.from(original);
+const redPixel = { x: 0, y: 0 };
+changed.set([255, 0, 0], (redPixel.y * width + redPixel.x) * 3);
+
 writePicture("original.png", original);
+writePicture("changed.png", changed);
 
 function writePicture(name: string, rgb: Buffer): void {
   const { rowLength, compressed } = compressRows(rgb, width, height);
