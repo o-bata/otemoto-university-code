@@ -125,19 +125,21 @@ export function extractStoryFromTag(options: {
   root: string;
   story: string;
   tag: string;
+  sourceLabel?: string;
   indexFile: string;
   repoRelativeDestination: string;
 }): void {
   const { root, story, tag, indexFile, repoRelativeDestination } = options;
+  const sourceLabel = options.sourceLabel ?? `タグ ${tag}`;
   const treeish = `${tag}:story/${story}`;
   const object = runGit(root, ["rev-parse", "--verify", "--quiet", treeish]);
   const tree = object.status === 0 ? runGit(root, ["rev-parse", "--verify", "--quiet", `${object.stdout.trim()}^{tree}`]) : object;
-  if (tree.status !== 0) throw listTagProblem(`タグ ${tag} に story/${story}/ がありません`);
+  if (tree.status !== 0) throw listTagProblem(`${sourceLabel} に story/${story}/ がありません`);
 
   const env = { GIT_INDEX_FILE: indexFile };
   const read = runGit(root, ["read-tree", treeish], env);
   if (read.status !== 0) throw new Error(`git read-tree が失敗した: ${read.stderr.trim()}`);
-  checkNoFilter(root, env, `タグ ${tag} の story/${story}/`);
+  checkNoFilter(root, env, `${sourceLabel} の story/${story}/`);
   const checkout = runGit(root, ["checkout-index", "-a", `--prefix=${repoRelativeDestination}`], env);
   if (checkout.status !== 0) throw new Error(`git checkout-index が失敗した: ${checkout.stderr.trim()}`);
 }
