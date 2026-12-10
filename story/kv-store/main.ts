@@ -10,6 +10,8 @@ const dataFile = fileURLToPath(new URL("data.txt", import.meta.url));
 const launches = [
   ["put", "売上", "1200", "get", "売上"],
   ["get", "売上"],
+  ["put", "売上", "1500", "put", "売上", "1800"],
+  ["get", "売上"],
 ];
 
 // put <キー> <値>、get <キー>、delete <キー> を、並んだ順に 1 つずつ実行する

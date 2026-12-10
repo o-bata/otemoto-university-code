@@ -20,7 +20,7 @@ export function openStore(dataFile: string) {
         console.log(`  [読み直し] 形が崩れていて読めない行: ${line}`);
       }
     }
-    console.log(`  [読み直し] data.txt の ${lines.length} 行を読んだ`);
+    console.log(`  [読み直し] data.txt の ${lines.length} 行を読んだ。キーは ${memory.size} 個`);
   } else {
     console.log("  [読み直し] data.txt はまだ無い");
   }
