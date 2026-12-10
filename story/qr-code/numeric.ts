@@ -13,3 +13,19 @@ export function numericBits(digits: string) {
   }
   return bits;
 }
+
+export function dataWords(bits: string) {
+  const capacity = 16 * 8;
+  bits += "0".repeat(Math.min(4, capacity - bits.length));
+  bits = bits.padEnd(Math.ceil(bits.length / 8) * 8, "0");
+  const words: number[] = [];
+  for (let start = 0; start < bits.length; start += 8) {
+    words.push(parseInt(bits.slice(start, start + 8), 2));
+  }
+  let pad = 236;
+  while (words.length < 16) {
+    words.push(pad);
+    pad = pad === 236 ? 17 : 236;
+  }
+  return words;
+}
