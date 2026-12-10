@@ -1,6 +1,7 @@
-import { bitRows, wordBits, type Lesson } from "./display.ts";
+import { boardRows, type Lesson } from "./display.ts";
 import { numericBits, dataWords } from "./numeric.ts";
 import { correctionWords, compareWords } from "./checks.ts";
+import { cornerBoard, boardCounts } from "./board.ts";
 
 const digits = "314159";
 
@@ -14,5 +15,7 @@ export function buildLesson(): Lesson {
   const words = [...data, ...correction];
   lines.push(`誤り訂正: ${correction.length} 個 ${correction.join(" ")}`);
   lines.push(`符号語: ${words.length} 個（${words.length * 8} ビット）`, compareWords(digits, words));
-  return { lines, rows: bitRows(wordBits(words)), quietZone: 0 };
+  const board = cornerBoard();
+  lines.push(boardCounts(board));
+  return { lines, rows: boardRows(board), quietZone: 0 };
 }
