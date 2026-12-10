@@ -16,7 +16,7 @@ node story/kv-store/main.ts
 
 ## 確かめる場所と期待する結果
 
-端末に出る。端末の出力は 01 と同じで、2 回目の get は「無い」のまま。最後の「データのファイル」に `put 売上 1200` が出れば成功。エディタで `story/kv-store/data.txt` を開いても同じ 1 行がある。
+端末に出る。get の結果は 01 と同じで、2 回目の get は「無い」のまま。01 と違うのは最後で、「データのファイル story/kv-store/data.txt の中身:」の後に `put 売上 1200` が出れば成功。エディタで `story/kv-store/data.txt` を開いても同じ 1 行がある。
 
 ```text
 data.txt を消して、空から始める
