@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { drawPicture, height, makePicture, width } from "./picture.ts";
-import { compressRows } from "./pixels.ts";
+import { compressRows, readPixels } from "./pixels.ts";
 import { makePng } from "./png.ts";
 import { readChunks } from "./read-png.ts";
 
@@ -33,4 +33,16 @@ function writePicture(name: string, rgb: Buffer): void {
   console.log(`内訳の合計 ${total} / ファイル ${saved.length} バイト`);
   const idat = chunks.find(chunk => chunk.type === "IDAT")!;
   console.log(`IDAT の中身以外 ${total - idat.data.length} バイト（シグネチャ + IHDR + IDAT の枠 12 + IEND）`);
+
+  const header = chunks.find(chunk => chunk.type === "IHDR")!.data;
+  if (header.length !== 13 || header.readUInt32BE(0) !== width || header.readUInt32BE(4) !== height) {
+    throw new Error("IHDR の寸法が元の絵と違います");
+  }
+  const restored = readPixels(idat.data, width, height);
+  let matches = 0;
+  for (let offset = 0; offset < rgb.length; offset += 3) {
+    if (restored.readUIntBE(offset, 3) === rgb.readUIntBE(offset, 3)) matches++;
+  }
+  console.log(`${matches}/${width * height} 画素一致`);
+  if (matches !== width * height) process.exitCode = 1;
 }
