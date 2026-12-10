@@ -1,10 +1,13 @@
-// キーと値を覚えておく部品(ストア)。ステップ 01 から中身を作る
+// キーと値を覚えておく部品(ストア)
 export function openStore(dataFile: string) {
-  console.log("  [ストア] まだ作っていない。何も覚えない");
+  const memory = new Map<string, string>();
+  console.log("  [ストア] 空のメモリから始める");
   return {
-    put(key: string, value: string): void {},
+    put(key: string, value: string): void {
+      memory.set(key, value);
+    },
     get(key: string): string | undefined {
-      return undefined;
+      return memory.get(key);
     },
     delete(key: string): void {
       console.log("  [ストア] delete はまだ作っていない");
