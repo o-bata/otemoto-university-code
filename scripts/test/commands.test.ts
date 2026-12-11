@@ -534,6 +534,10 @@ describe("Git の使い方とネットワーク", () => {
     ]);
     git(growing, ["commit", "-q", "-am", "gamma を足す"]);
     git(learner, ["pull", "-q", "--ff-only"]);
+    assert.equal(
+      git(learner, ["rev-parse", "--verify", "refs/remotes/origin/story/gamma"]),
+      git(learner, ["rev-parse", "--verify", "refs/tags/gamma/v1/01^{commit}"]),
+    );
     const result = run(learner, "start", ["gamma"]);
     assert.equal(result.status, 0, result.stderr);
     assertStep(learner, "gamma", "v1", "00");

@@ -84,7 +84,7 @@ function writeStoryStep(repo: string, spec: StorySpec, version: string, step: st
 }
 
 export function addStoryBranch(repo: string, spec: StorySpec): void {
-  git(repo, ["switch", "--orphan", `reference/${spec.id}`]);
+  git(repo, ["switch", "--orphan", `story/${spec.id}`]);
   for (const version of spec.versions) {
     for (let number = 0; number <= spec.steps; number++) {
       const step = two(number);
