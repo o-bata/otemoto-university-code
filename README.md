@@ -41,6 +41,28 @@
 - 記録は `.learning/<識別名>.md` に残ります。手元だけに置き、運営へは送りません
 - アシスタントがコマンドを実行する前に、許可を求める画面が出ることがあります
 
+## 教材のコードを直接見る方へ
+
+GitHub では、ブランチ `story/<識別名>` で最新版のコードを読めます。移行時に公開していた8本の旧ブランチ `reference/<識別名>` は、切替時のコミットに固定しています。旧ブランチの廃止日は未定です。受講中の方は `main` のまま「続きから」で再開できます。
+
+圧縮の教材を例に、最新版を開く方法を示します。
+
+- GitHub で見るには、[圧縮の教材ブランチ](https://github.com/o-bata/otemoto-university-code/tree/story/compression)を開いてください。旧ブックマークの `/tree/reference/compression` では切替時のコードを読めます。
+- ファイルを直接取得するには、[main.ts の raw URL](https://raw.githubusercontent.com/o-bata/otemoto-university-code/story/compression/story/compression/main.ts) を使います。URL の最初の `story/compression` はブランチ名で、続く `story/compression/main.ts` はファイルのパスです。特定の版を取得するには、ブランチ名の部分をそのコミットの完全な SHA に置き換えてください。
+
+Git で公開ブランチの先頭の SHA を確かめるには、クローンしたフォルダで次を実行します。
+
+```sh
+git ls-remote --heads origin refs/heads/story/compression
+```
+
+手元で最新版の `main.ts` を読むには、ブランチを取得し、ファイルのパスを指定します。
+
+```sh
+git fetch origin
+git show refs/remotes/origin/story/compression:story/compression/main.ts
+```
+
 ## ライセンス
 
 - `guides/` の中のファイル(ステップガイド): CC BY-NC 4.0([LICENSE-CC-BY-NC-4.0](LICENSE-CC-BY-NC-4.0))。「おてもと大学」と出どころを示せば使えます。営利目的では使えません
